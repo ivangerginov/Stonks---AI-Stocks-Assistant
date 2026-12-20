@@ -1,0 +1,1415 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+AI / RESEARCH ASSISTANT INSTRUCTIONS — PRE-INVESTMENT DEEP-DIVE WORKSHEET (v13)
+================================================================================
+Follow these rules strictly whenever filling this template for a stock or ETF:
+
+1. WORKFLOW ORDER (MANDATORY — SYNTHESIZE SECTION 1 LAST)
+   - Research and complete SECTIONS 2 THROUGH 9 FIRST using verified, up-to-date
+     market data (specify the exact as-of date, exchange, currency, and whether
+     prices/per-share figures are split-adjusted).
+   - AFTER COMPLETING EACH SECTION (Sections 2–9), write a crisp 1–2 sentence
+     "Section Conclusion" inside its <div class="sec-conclusion"> box stating
+     the exact takeaway we can draw from the data gathered in that section.
+   - ONLY AFTER Sections 2–9 and all their Section Conclusions are complete,
+     fill out SECTION 1 (Executive Verdict, Regime & Action Plan) so the final
+     verdict synthesizes every section's evidence without confirmation bias.
+   - Always verify dividend status (annual vs. quarterly, suspensions, ex-div
+     dates, payout ratio) and recent stock splits directly from primary filings
+     or market data—do not rely on stale aggregator summaries.
+
+2. SECTION-BY-SECTION DATA & CALCULATION RULES
+   - Asset Snapshot Strip:
+     Fill all 8 cells (Company & HQ, Ticker/Exchange, Founded/IPO, Date + Asset
+     Type checkbox, Country & Sector, Current Price + 52W Range, Market Cap +
+     Avg Vol, and Key Multiples: TTM P/E, Fwd P/E, EV/EBIT, P/FCF).
+
+   - Section 2 (Valuation, Peer Multiples & Action Zones):
+     * Volatility Tier (based on 5Y Beta; note realized volatility if higher):
+         - Low (< 1.0): 10–15% discount off anchor
+         - Moderate (1.0–1.5): 15–25% discount off anchor
+         - High (> 1.5): 25–35%+ discount off anchor
+     * Fair Value Anchor: Use a conservative intrinsic/fair-value anchor
+       (cross-check Street mean target, historical multiples, EV/EBIT, and Owner
+       Earnings; haircut Street targets if consensus multiples are aggressive).
+     * Calculated Target Price = Anchor × (1 − Discount %).
+     * Current vs. Target (%) = ((Current Price / Target Price) − 1) × 100.
+     * Enterprise Value (EV) = Market Cap + Total Debt − Cash & Equivalents.
+     * Implied Growth (Reverse DCF): Estimate the 5–10Y annual FCF growth rate
+       priced in at the current share price to earn a 10%–12% annual hurdle
+       return (state key terminal multiple/discount assumption briefly).
+     * B&M Owner Earnings Yield = (Normalized Owner Earnings ex-SBC / Market Cap)
+       compared against the 10-Year Treasury Yield (+ local 10Y yield if non-US).
+     * B&M Quality / Price: Check one — Wonderful @ Fair, Cigar Butt, or
+       Overpriced.
+     * Multiples vs. History & Peers Table: Include TTM P/E, Fwd P/E, EV/EBIT
+       (or EV/EBITDA if EBIT distorted), P/S, and P/FCF. Row 1 (<tr class="target-row">)
+       = Target Company; Row 2 = Target's 5Y Historical Avg/Median; Rows 3–4 =
+       2 closest direct peers.
+     * Action Zones:
+         - Buy Zone: ≤ Target Price
+         - Watch / Starter Zone: Target Price to Target × 1.10 (+10%)
+         - Wait Zone: > Target × 1.10
+     * Section 2 Conclusion: State whether the stock is genuinely mispriced vs.
+       peers/history, whether implied Reverse DCF growth is realistic, and the
+       disciplined entry price.
+
+   - Section 3 (Technical Timing, Momentum & Price Chart):
+     * Primary Trendline (Holding vs. Broken), 50-Day & 200-Day SMA + 14-day RSI
+       (Bullish vs. Bearish), and Support / Reclaim Gate:
+         - Green: Above key SMAs and holding primary support
+         - Yellow: Basing / reclaiming 50-DMA or key support shelf
+         - Red: Below 50-DMA & 200-DMA or broken trendline
+     * Trend Momentum (Accel / Decel) — compare 1M % vs. (3M % ÷ 3) & (6M % ÷ 6):
+         - Accel. Up: 1M positive and outpacing 3M/mo run rate
+         - Decel. Up: 1M positive/flat but slower than 3M/mo run rate
+         - Decel. Down: 1M negative, but falling slower per month than 3M/mo
+         - Accel. Down: 1M negative and falling faster per month than 3M/mo
+     * Fill 1Y / 3Y / 5Y Returns (.pos / .neg) and Price Action Summary (ATH +
+       date, 52W High, 52W Low, Current Close, % off ATH).
+     * Section 3 Conclusion: State whether price action shows basing/accumulation,
+       healthy uptrend, or a falling knife, and the exact technical trigger.
+
+   - Section 4 (Business Overview, Circle of Competence & Segments):
+     * Summarize business model, stage (growth / mature compounder / cyclical /
+       turnaround), and the single Core Question driving 5-year returns.
+     * Answer B&M Circle of Competence & 10-Year Durability Gate honestly.
+     * Detail top 3 segments/assets (revenue/profit share, YoY growth, margins,
+       key milestones, plus sector unit KPIs if vital: e.g. SaaS NRR/cRPO,
+       restaurant SSS traffic vs. ticket, semi DIO/book-to-bill). For stocks,
+       set Optional ETF Check to "N/A — Individual Stock (Skipped)". For ETFs,
+       fill TER, AUM, Dist/Acc, Top 10 Weight, and Index/Replication.
+     * Section 4 Conclusion: State what truly drives future profits and whether
+       the business is simple and durable enough to own for 5–10 years.
+
+   - Section 5 (Bull vs. Bear Thesis & Munger's Inversion Test):
+     * Provide 4 concrete, data-backed Bull catalysts and 4 Bear risks.
+     * Munger's Inversion Test: Articulate the realistic failure path that could
+       permanently destroy 50%+ of earning power over 5–10 years.
+     * Section 5 Conclusion: Weigh Bull vs. Bear asymmetry and name the single
+       make-or-break variable that decides which side wins.
+
+   - Section 6 (Financial Health & B&M Quality Scorecard):
+     * Fill latest period revenue, core segment/ARR/guidance, GAAP net income &
+       EPS, gross & operating margins, TTM net income & FCF, Earnings Quality
+       (3–5Y Cash Conversion FCF/NI ≥ 80%, working capital/receivables check,
+       and GAAP vs. Non-GAAP EPS gap), cash & current ratio, Debt Profile
+       (Total Debt, Equity, Net Debt/EBITDA target < 2.0–2.5x, IFRS 16 leases,
+       and Debt Maturity Wall / refinancing risk), and Next Earnings Report Date
+       + 3M/6M Consensus EPS & Revenue Revisions trend (↑/↓).
+     * Grade all 4 B&M Quality rows (PASS / BORDERLINE / WATCH / FAIL):
+         1. ROE, ROIC & Incremental ROIC (ROIIC) — target ≥ 15% without heavy
+            leverage; note whether new CapEx earns high or declining returns.
+         2. Owner Earnings (Ex-SBC) — Net Income + D&A − Maintenance CapEx
+            (± WC) − SBC (or conservative FCF − SBC).
+         3. Financial Fortress — Net Debt/EBITDA < 2.0–2.5x, D/E ≤ 0.5 (ex-lease
+            context), LT Debt ≤ 3–4× Net Income, and interest coverage.
+         4. 10-Year Earnings Consistency — steady multi-year EPS/FCF growth vs.
+            cyclicality or structural inflection.
+     * Section 6 Conclusion: Summarize overall balance-sheet safety, earnings
+       quality (cash vs. accounting), and whether forward revisions confirm or
+       contradict the stock's price move.
+
+   - Section 7 (Capital Structure & Allocation):
+     * Share count trend (3–5Y), splits/reverse splits, buybacks (dollar spend
+       and average price), dividend history/yield/payout, and SBC % of OCF/FCF.
+     * B&M $1 Retained Earnings Test & M&A Discipline: Has retained capital
+       created ≥ $1 of market value? Are buybacks & M&A disciplined?
+     * Section 7 Conclusion: Judge whether capital allocation compounds per-share
+       value or leaks value via dilution, bad M&A, or ill-timed buybacks.
+
+   - Section 8 (Last 5 Quarterly Earnings Reactions & Drawdowns):
+     * Log the last 5 quarterly prints with date, post-earnings stock move
+       (.pos / .neg), and primary trigger (beat/miss, guidance, disclosure
+       changes, macro/news).
+     * Summarize historical major drawdowns and recovery duration.
+     * Section 8 Conclusion: Identify the stock's market-behavior pattern around
+       earnings (e.g., chronic guidance selloffs vs. beat-and-raise) and what
+       that implies for entry timing before/after the next print.
+
+   - Section 9 (Moat, Customer Sentiment, Governance & External Risks):
+     * Moat sources (Brand, Switching Costs, Network, Cost/Scale), rivals,
+       customer/supplier concentration (>10% dependency), and Bubble Check.
+     * Customer / User Sentiment: Research Reddit, forums, Trustpilot, App Store
+       / G2, and user reviews. Classify as Beloved, Mixed / Utility, or Resented
+       (Vulnerable if Rival Arrives), citing both concrete Praise & Complaints.
+     * Management Integrity, Candor & Insiders: Transparency (flag dropped
+       disclosures), M&A discipline, insider ownership %, and TTM open-market
+       insider buys vs. sales.
+     * Institutional, Street Coverage & Short Interest: Top holders, Street
+       Buy/Hold/Sell counts, mean & range 12M targets, plus Short Interest
+       (% of float & Days to Cover).
+     * Government, Policy & Regulatory Risk (geopolitics, tariffs, taxes, regs).
+     * Section 9 Conclusion: State whether the moat, user love, governance, and
+       external risk profile support a core allocation, a small satellite cap,
+       or a pass.
+
+   - Section 1 (Executive Verdict, Regime & Action Plan — COMPLETE LAST):
+     * Check ONE Verdict in .verdict-choices using <span class="picked">☑ ...</span>
+     * Check ONE Market Regime in .regime-grid: add class "selected" + ☑ to the
+       chosen .regime-opt, and class "dimmed" + ☐ to the other 5 options.
+     * Write a concise Bottom-Line Synthesis pulling together the conclusions
+       from Sections 2–9 into one decisive action plan.
+     * Fill Planned Allocation, Time Horizon, Next Major Catalyst, and 3
+       objective Thesis-Broken Triggers.
+     * Answer all 3 Decision Gates: 10-Year Market Closure Test, 20% Drop Sanity
+       Check, and current Global Fear & Greed Index (CNN score, date, macro
+       rate/yield context).
+
+3. MARKUP HOOKS, STYLING & PRINT LAYOUT PRESERVATION
+   - Checkboxes: Replace ☐ with ☑ for active selections and remove the "blank"
+     class once populated.
+   - Semantic Color Classes: Use .buy / .pos (green), .watch (amber), and
+     .wait / .neg (red). Match .verdict-choices .picked color and
+     .regime-opt.selected border/background tones to the verdict polarity:
+       * Buy / DCA / Contrarian Floor / Confirmed Uptrend -> green (--buy-ink)
+       * Watchlist / Falling Knife / Overpriced Wait      -> amber (--watch-ink)
+       * Pass / Value Trap / Thesis Broken                -> red   (--wait-ink)
+   - Layout & Theme Integrity:
+       * Keep Dark Mode as default (:root) and preserve Light Mode
+         ([data-theme="light"]), the #themeToggle button, and the localStorage
+         theme persistence script untouched.
+       * Keep all 3 <div class="page-break"></div> markers intact and tune
+         conciseness so the final HTML prints cleanly to EXACTLY 4 A4 PORTRAIT
+         PAGES (Page 1: Snapshot + Sec 1–2; Page 2: Sec 3–5; Page 3: Sec 6–7;
+         Page 4: Sec 8–9) with no clipped content in Dark or Light mode.
+       * Never insert citation tags or placeholder tokens inside the final HTML.
+================================================================================
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pre-Investment Deep-Dive Worksheet — Template (v13)</title>
+  <style>
+    :root {
+      /* Default: Dark Mode (Low-Glare Charcoal & Forest) */
+      --bg: #141917;
+      --surface: #1e2522;
+      --sub-surface: #202825;
+      --card: #242d29;
+      --card-alt: #28322e;
+      --doc-border: #2b3531;
+      --doc-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+      --green: #1b523d;
+      --green-bright: #2d7a5b;
+      --green-text: #72c9a0;
+      --on-green: #eef5f1;
+      --ink: #e4eae7;
+      --heading-ink: #f1f6f3;
+      --strong-ink: #eef3f0;
+      --label-ink: #d2ded8;
+      --muted: #98a6a0;
+      --line: #37443f;
+      --line-soft: #2e3935;
+      --dashed-line: #43534c;
+      --chart-border: #4a5a54;
+
+      /* Verdict & Regime (Adjust --opt-active-* & .picked color to match verdict polarity: green / amber / red) */
+      --verdict-bg: #1f332a;
+      --verdict-title: #9be0be;
+      --opt-bg: #27312d;
+      --opt-border: #384640;
+      --opt-active-bg: #1e3a2f;
+      --opt-active-border: #4ec48b;
+
+      /* Section Conclusion Strip */
+      --conc-bg: #1d2c26;
+      --conc-border: #315445;
+      --conc-accent: #4ec48b;
+      --conc-ink: #dcebe3;
+
+      /* Gates */
+      --sanity-bg: #213029;
+      --sanity-border: #2f4f40;
+      --sanity-accent: #38946d;
+      --sanity-ink: #d7e5de;
+      --macro-bg: #212a30;
+      --macro-border: #394852;
+      --macro-accent: #7c93a6;
+      --macro-ink: #d7e1e8;
+
+      /* Action Zone & Semantic Colors */
+      --buy-ink: #58c98e;
+      --watch-ink: #e5a44c;
+      --wait-ink: #eb6f75;
+      --pos-ink: #58c98e;
+      --neg-ink: #eb6f75;
+
+      /* Buffett & Munger Highlight Palette */
+      --bm-accent: #d99b26;
+      --bm-border: #6e521e;
+      --bm-bg: #2a2418;
+      --bm-bg-strong: #362e1e;
+      --bm-ink: #f3d28a;
+      --bm-body: #ede4cf;
+      --bm-hint: #cbb07a;
+      --bm-badge-ink: #1a1408;
+
+      /* Target Row Accent */
+      --target-row-bg: #21342c;
+
+      /* Toggle Button */
+      --toggle-bg: #27312d;
+      --toggle-hover: #313e39;
+      --toggle-border: #43534c;
+      --toggle-ink: #e4eae7;
+    }
+
+    :root[data-theme="light"] {
+      /* Light Mode (Clean Paper & Forest) */
+      --bg: #e6eaed;
+      --surface: #ffffff;
+      --sub-surface: #f7f9fa;
+      --card: #ffffff;
+      --card-alt: #f2f5f4;
+      --doc-border: #d0d7dd;
+      --doc-shadow: 0 4px 20px rgba(0, 0, 0, 0.10);
+      --green: #174735;
+      --green-bright: #174735;
+      --green-text: #174735;
+      --on-green: #ffffff;
+      --ink: #263238;
+      --heading-ink: #1a2824;
+      --strong-ink: #1f2d29;
+      --label-ink: #263238;
+      --muted: #59636e;
+      --line: #c9d1d8;
+      --line-soft: #dce2e7;
+      --dashed-line: #b4c0c9;
+      --chart-border: #aebbc4;
+
+      /* Verdict & Regime */
+      --verdict-bg: #e7f2ec;
+      --verdict-title: #174735;
+      --opt-bg: #f8faf9;
+      --opt-border: #d0dbe0;
+      --opt-active-bg: #e6f4ec;
+      --opt-active-border: #1f7a4c;
+
+      /* Section Conclusion Strip */
+      --conc-bg: #edf6f1;
+      --conc-border: #bcd8c9;
+      --conc-accent: #174735;
+      --conc-ink: #1c3128;
+
+      /* Gates */
+      --sanity-bg: #eef5f1;
+      --sanity-border: #c5ddd0;
+      --sanity-accent: #174735;
+      --sanity-ink: #1f332a;
+      --macro-bg: #f3f6f9;
+      --macro-border: #cfd8e3;
+      --macro-accent: #475569;
+      --macro-ink: #24303c;
+
+      /* Action Zone & Semantic Colors */
+      --buy-ink: #1f6e46;
+      --watch-ink: #9a5b22;
+      --wait-ink: #a12d32;
+      --pos-ink: #1f6e46;
+      --neg-ink: #a12d32;
+
+      /* Buffett & Munger Highlight Palette */
+      --bm-accent: #9a6700;
+      --bm-border: #d9a84e;
+      --bm-bg: #fffbeb;
+      --bm-bg-strong: #fef3c7;
+      --bm-ink: #5c3d00;
+      --bm-body: #3d2c08;
+      --bm-hint: #785513;
+      --bm-badge-ink: #ffffff;
+
+      /* Target Row Accent */
+      --target-row-bg: #ebf5ef;
+
+      /* Toggle Button */
+      --toggle-bg: #f1f4f7;
+      --toggle-hover: #e2e8ee;
+      --toggle-border: #c4cdd5;
+      --toggle-ink: #263238;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      font-size: 9.5px;
+      line-height: 1.34;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .document {
+      width: 210mm;
+      margin: 6px auto;
+      padding: 4mm 5mm;
+      background: var(--surface);
+      border: 1px solid var(--doc-border);
+      box-shadow: var(--doc-shadow);
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 4px;
+      margin-bottom: 5px;
+      border-bottom: 2px solid var(--green-bright);
+    }
+    .topbar h1 {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 17px;
+      color: var(--heading-ink);
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .bm-legend {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2.5px 7px;
+      background: var(--bm-bg);
+      border: 1px solid var(--bm-border);
+      border-left: 3px solid var(--bm-accent);
+      border-radius: 3px;
+      color: var(--bm-ink);
+      font-size: 8.3px;
+    }
+    .bm-badge {
+      display: inline-block;
+      background: var(--bm-accent);
+      color: var(--bm-badge-ink);
+      font-size: 7.3px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      padding: 1px 4px;
+      border-radius: 2.5px;
+      vertical-align: middle;
+      margin-right: 4px;
+      text-transform: uppercase;
+    }
+
+    /* Theme Toggle Button */
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      background: var(--toggle-bg);
+      color: var(--toggle-ink);
+      border: 1px solid var(--toggle-border);
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 8.6px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .theme-toggle:hover { background: var(--toggle-hover); }
+    .theme-toggle:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+
+    /* Snapshot Strip */
+    .snapshot-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      background: var(--line);
+      border: 1px solid var(--line);
+      margin-bottom: 6px;
+    }
+    .snap-cell {
+      background: var(--card);
+      padding: 3px 6.5px;
+      min-height: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5px;
+    }
+    .snap-label {
+      font-size: 7.4px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .snap-val {
+      font-size: 8.9px;
+      color: var(--strong-ink);
+      font-weight: 600;
+    }
+    .blank {
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    /* Section Headings */
+    .sec { margin-top: 6px; }
+    .sec:first-of-type { margin-top: 0; }
+    h2 {
+      margin: 0 0 3.5px;
+      padding-bottom: 2px;
+      border-bottom: 1px solid var(--line);
+      color: var(--green-text);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 12.6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    h2 .sec-tag {
+      font-family: "Inter", "Segoe UI", sans-serif;
+      font-size: 7.8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    h3 {
+      margin: 0;
+      padding: 4.5px 8px;
+      background: var(--green);
+      color: var(--on-green);
+      font-size: 9.5px;
+      font-weight: 700;
+    }
+
+    /* Section Conclusion Box */
+    .sec-conclusion {
+      margin-top: 4px;
+      padding: 4.5px 8px;
+      background: var(--conc-bg);
+      border: 1px solid var(--conc-border);
+      border-left: 3.5px solid var(--conc-accent);
+      border-radius: 0 3px 3px 0;
+      color: var(--conc-ink);
+      font-size: 8.65px;
+      line-height: 1.32;
+      min-height: 28px;
+    }
+    .sec-conclusion strong {
+      color: var(--green-text);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      font-size: 8px;
+      margin-right: 4px;
+    }
+
+    /* Vertical Panel & Verdict Styling */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      overflow: hidden;
+    }
+    .verdict-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 10px;
+      padding: 4.5px 8px;
+      background: var(--verdict-bg);
+      border-bottom: 1px solid var(--line);
+    }
+    .verdict-bar .v-title {
+      font-weight: 800;
+      color: var(--verdict-title);
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .verdict-choices {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 3px 10px;
+      font-size: 9.3px;
+      color: var(--ink);
+    }
+    .verdict-choices .picked {
+      color: var(--buy-ink);
+      font-weight: 800;
+    }
+    .bm-pill-choice {
+      background: var(--bm-bg-strong);
+      border: 1px solid var(--bm-border);
+      color: var(--bm-ink);
+      padding: 1px 5.5px;
+      border-radius: 3px;
+      font-weight: 700;
+      font-size: 8.5px;
+    }
+
+    .regime-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 3.5px;
+      padding: 4.5px 6.5px;
+    }
+    .regime-opt {
+      padding: 4px 6.5px;
+      border: 1px solid var(--opt-border);
+      background: var(--opt-bg);
+      border-radius: 3px;
+      font-size: 8.4px;
+      line-height: 1.22;
+    }
+    .regime-opt.dimmed { opacity: 0.7; }
+    .regime-opt.selected {
+      background: var(--opt-active-bg);
+      border: 1.5px solid var(--opt-active-border);
+      opacity: 1;
+    }
+    .regime-opt strong {
+      display: block;
+      color: var(--strong-ink);
+      margin-bottom: 1px;
+    }
+    .regime-opt.selected strong { color: var(--buy-ink); }
+    .regime-opt em {
+      font-style: normal;
+      color: var(--muted);
+      font-size: 7.8px;
+    }
+    .synthesis-line {
+      border-top: 1px dashed var(--dashed-line);
+      padding: 5px 8px;
+      background: var(--sub-surface);
+      font-size: 8.75px;
+      line-height: 1.34;
+      min-height: 44px;
+    }
+    .synthesis-line strong { color: var(--green-text); }
+
+    .kv-grid {
+      display: grid;
+      grid-template-columns: 20% 30% 20% 30%;
+      border-top: 1px solid var(--line);
+    }
+    .kv-grid > div {
+      padding: 3.5px 7px;
+      border-right: 1px solid var(--line-soft);
+      border-bottom: 1px solid var(--line-soft);
+      font-size: 8.8px;
+      min-height: 21px;
+      display: flex;
+      align-items: center;
+      background: var(--card);
+    }
+    .kv-grid > div:nth-child(4n) { border-right: 0; }
+    .kv-grid .lbl {
+      background: var(--card-alt);
+      font-weight: 700;
+      color: var(--label-ink);
+    }
+    .kv-grid .full { grid-column: span 3; border-right: 0; display: block; }
+    .kv-grid .tall { min-height: 38px; align-items: flex-start; line-height: 1.3; }
+
+    .gates-stack {
+      padding: 4px 6.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      background: var(--sub-surface);
+    }
+    .gate-item {
+      padding: 3px 7px;
+      border-radius: 3px;
+      font-size: 8.5px;
+      line-height: 1.24;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 2px 10px;
+    }
+    .gate-bm {
+      background: var(--bm-bg);
+      border: 1px solid var(--bm-border);
+      border-left: 3px solid var(--bm-accent);
+      color: var(--bm-ink);
+    }
+    .gate-sanity {
+      background: var(--sanity-bg);
+      border: 1px solid var(--sanity-border);
+      border-left: 3px solid var(--sanity-accent);
+      color: var(--sanity-ink);
+    }
+    .gate-macro {
+      background: var(--macro-bg);
+      border: 1px solid var(--macro-border);
+      border-left: 3px solid var(--macro-accent);
+      color: var(--macro-ink);
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin: 0;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 4.5px 6px;
+      text-align: left;
+      vertical-align: middle;
+      overflow-wrap: anywhere;
+    }
+    th {
+      background: var(--green);
+      color: var(--on-green);
+      font-weight: 700;
+      font-size: 8.9px;
+    }
+    td {
+      background: var(--card);
+      font-size: 9px;
+      line-height: 1.31;
+    }
+    tbody tr:nth-child(even) td { background: var(--card-alt); }
+    td strong { color: var(--strong-ink); }
+    .sub-hint {
+      display: block;
+      font-size: 7.8px;
+      color: var(--muted);
+      font-weight: 400;
+      margin-top: 1px;
+      line-height: 1.2;
+    }
+
+    /* Buffett & Munger Highlights */
+    .bm-row td {
+      background: var(--bm-bg) !important;
+      border-color: var(--bm-border) !important;
+      color: var(--bm-body);
+    }
+    .bm-row td:first-child {
+      border-left: 4px solid var(--bm-accent) !important;
+      color: var(--bm-ink);
+    }
+    .bm-row td strong { color: var(--bm-ink); }
+    .bm-row .sub-hint { color: var(--bm-hint); }
+
+    .bm-box {
+      padding: 5.5px 8px;
+      background: var(--bm-bg);
+      border: 1px solid var(--bm-border);
+      border-left: 4px solid var(--bm-accent);
+      color: var(--bm-body);
+      font-size: 9px;
+      margin-top: 5px;
+    }
+    .bm-box-title {
+      font-weight: 800;
+      color: var(--bm-ink);
+      font-size: 9.1px;
+      margin-bottom: 2.5px;
+      display: flex;
+      align-items: center;
+    }
+    .bm-inline-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 14px;
+      font-size: 8.9px;
+    }
+
+    /* Valuation, Multiples & Action Zones */
+    .vol-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 3px 14px;
+      padding: 3.5px 8px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      margin-bottom: 3.5px;
+      font-size: 8.7px;
+    }
+    .val-grid {
+      display: grid;
+      grid-template-columns: 23% 27% 23% 27%;
+      border-top: 1px solid var(--line);
+      border-left: 1px solid var(--line);
+      margin-bottom: 3.5px;
+    }
+    .val-grid > div {
+      padding: 3.2px 6.5px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      font-size: 8.7px;
+      min-height: 20px;
+      display: flex;
+      align-items: center;
+    }
+    .val-grid .lbl { background: var(--card-alt); font-weight: 700; color: var(--label-ink); }
+    .val-grid .val { background: var(--card); }
+
+    .bm-val-grid {
+      display: grid;
+      grid-template-columns: 23% 27% 19% 31%;
+      border-top: 1px solid var(--bm-border);
+      border-left: 4px solid var(--bm-accent);
+      margin-bottom: 3.5px;
+    }
+    .bm-val-grid > div {
+      padding: 3.2px 6.5px;
+      border-right: 1px solid var(--bm-border);
+      border-bottom: 1px solid var(--bm-border);
+      background: var(--bm-bg);
+      color: var(--bm-body);
+      font-size: 8.5px;
+      min-height: 20px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 2px 8px;
+    }
+    .bm-val-grid .bm-lbl {
+      background: var(--bm-bg-strong);
+      font-weight: 700;
+      color: var(--bm-ink);
+    }
+
+    /* Multiples vs History & Peers Mini-Table */
+    .multiples-wrap { margin-bottom: 3.5px; }
+    .multiples-table th { font-size: 8px; padding: 3px 4.5px; }
+    .multiples-table td { font-size: 8.3px; padding: 3px 4.5px; line-height: 1.22; height: 19px; }
+    .multiples-table th:nth-child(1) { width: 20%; }
+    .multiples-table th:nth-child(2) { width: 8.5%; text-align: center; }
+    .multiples-table th:nth-child(3) { width: 8.5%; text-align: center; }
+    .multiples-table th:nth-child(4) { width: 9%; text-align: center; }
+    .multiples-table th:nth-child(5) { width: 7%; text-align: center; }
+    .multiples-table th:nth-child(6) { width: 8.5%; text-align: center; }
+    .multiples-table th:nth-child(7) { width: 38.5%; }
+    .multiples-table td:nth-child(2),
+    .multiples-table td:nth-child(3),
+    .multiples-table td:nth-child(4),
+    .multiples-table td:nth-child(5),
+    .multiples-table td:nth-child(6) { text-align: center; }
+    .multiples-table tr.target-row td {
+      background: var(--target-row-bg) !important;
+      font-weight: 700;
+      color: var(--strong-ink);
+    }
+
+    .zones th:nth-child(1) { width: 21%; }
+    .zones th:nth-child(2) { width: 22%; }
+    .zones th:nth-child(3) { width: 57%; }
+    .zones td { height: 22px; padding: 3px 6px; font-size: 8.5px; line-height: 1.24; }
+    .buy { color: var(--buy-ink); font-weight: 800; }
+    .watch { color: var(--watch-ink); font-weight: 800; }
+    .wait { color: var(--wait-ink); font-weight: 800; }
+    .pos { color: var(--pos-ink); font-weight: 700; }
+    .neg { color: var(--neg-ink); font-weight: 700; }
+
+    /* Technical Filter & Chart */
+    .tech-table th:nth-child(1) { width: 26%; }
+    .tech-table th:nth-child(2) { width: 47%; }
+    .tech-table th:nth-child(3) { width: 27%; }
+    .tech-table td { height: 27px; }
+
+    .returns-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      background: var(--line);
+      border: 1px solid var(--line);
+      margin: 4px 0;
+    }
+    .returns-strip > div {
+      background: var(--card);
+      padding: 4px 8px;
+      text-align: center;
+      font-size: 9.6px;
+    }
+    .returns-strip span {
+      display: block;
+      font-size: 7.9px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 1.5px;
+    }
+    .chart-placeholder {
+      min-height: 29mm;
+      border: 1px dashed var(--chart-border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: var(--muted);
+      font-size: 8.9px;
+      background: var(--sub-surface);
+      text-align: center;
+      padding: 8px 12px;
+    }
+    .chart-placeholder strong { color: var(--strong-ink); font-style: normal; }
+
+    /* Writing Areas & Thesis */
+    .writing-area {
+      border: 1px solid var(--line);
+      background: var(--card);
+      padding: 6px 8.5px;
+      font-size: 9px;
+      line-height: 1.4;
+      min-height: 58px;
+    }
+    .writing-area p { margin: 0 0 5px; }
+    .writing-area p:last-child { margin-bottom: 0; }
+    .thesis-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--line);
+    }
+    .thesis-grid > div + div { border-left: 1px solid var(--line); }
+    .thesis-body {
+      background: var(--card);
+      padding: 7px 9px;
+      font-size: 8.9px;
+      line-height: 1.45;
+      min-height: 98px;
+    }
+    .thesis-body ul { margin: 0; padding-left: 14px; }
+    .thesis-body li { margin-bottom: 6px; color: var(--muted); }
+    .thesis-body li:last-child { margin-bottom: 0; }
+    .etf-strip {
+      margin-top: 5px;
+      padding: 4px 8px;
+      background: var(--sub-surface);
+      border: 1px dashed var(--dashed-line);
+      font-size: 8.5px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px 14px;
+    }
+    .etf-strip strong { color: var(--label-ink); }
+
+    /* Table Column Widths */
+    .seg-table { margin-top: 5px; }
+    .seg-table th:nth-child(1) { width: 25%; }
+    .seg-table th:nth-child(2) { width: 20%; }
+    .seg-table th:nth-child(3) { width: 55%; }
+    .seg-table td { height: 28px; }
+
+    .fin-table th:nth-child(1) { width: 33%; }
+    .fin-table th:nth-child(2) { width: 19%; }
+    .fin-table th:nth-child(3) { width: 48%; }
+    .fin-table td { height: 32px; }
+
+    .two-col-table th:nth-child(1) { width: 35%; }
+    .two-col-table th:nth-child(2) { width: 65%; }
+    .two-col-table td { height: 46px; }
+
+    .earnings-table th:nth-child(1) { width: 23%; }
+    .earnings-table th:nth-child(2) { width: 18%; }
+    .earnings-table th:nth-child(3) { width: 59%; }
+    .earnings-table td { height: 28px; }
+
+    .notes-lines {
+      min-height: 30px;
+    }
+
+    .page-break {
+      break-before: page;
+      page-break-before: always;
+      height: 0;
+      margin: 0;
+      padding: 0;
+    }
+
+    @page { size: A4 portrait; margin: 0; }
+    @media print {
+      html, body {
+        background: var(--surface);
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .document {
+        width: 210mm;
+        margin: 0;
+        padding: 4mm 5mm;
+        border: 0;
+        box-shadow: none;
+      }
+      .theme-toggle { display: none !important; }
+      .sec, .panel, table, .bm-box, .thesis-grid, .multiples-wrap, .sec-conclusion {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("dd-worksheet-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+<main class="document">
+
+  <header class="topbar">
+    <h1>Pre-Investment Deep-Dive Worksheet — [Company / Asset (Ticker)]</h1>
+    <div class="topbar-right">
+      <div class="bm-legend">
+        <span class="bm-badge">B&amp;M</span>
+        <span>Buffett &amp; Munger quality, moat &amp; valuation filters</span>
+      </div>
+      <button type="button" class="theme-toggle" id="themeToggle" aria-label="Toggle light or dark mode">
+        <span id="themeIcon">☀</span>
+        <span id="themeLabel">Light Mode</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Asset Snapshot Strip -->
+  <section class="snapshot-grid">
+    <div class="snap-cell"><span class="snap-label">Company &amp; HQ</span><span class="snap-val blank">&nbsp;</span></div>
+    <div class="snap-cell"><span class="snap-label">Ticker / Exchange</span><span class="snap-val blank">&nbsp;</span></div>
+    <div class="snap-cell"><span class="snap-label">Founded / IPO (Public)</span><span class="snap-val blank">Founded: ______ · IPO: ______</span></div>
+    <div class="snap-cell"><span class="snap-label">Date / Asset Type</span><span class="snap-val">☐ Stock &nbsp; ☐ ETF &nbsp;|&nbsp; ____-__-__</span></div>
+
+    <div class="snap-cell"><span class="snap-label">Country &amp; Sector</span><span class="snap-val blank">&nbsp;</span></div>
+    <div class="snap-cell"><span class="snap-label">Current Price / 52W Range</span><span class="snap-val blank">______ / ______ – ______</span></div>
+    <div class="snap-cell"><span class="snap-label">Market Cap / Avg Vol</span><span class="snap-val blank">______ / ______</span></div>
+    <div class="snap-cell"><span class="snap-label">Key Multiples</span><span class="snap-val blank">P/E ___ · Fwd ___ · EV/EBIT ___ · P/FCF ___</span></div>
+  </section>
+
+  <!-- SECTION 1: EXECUTIVE VERDICT SYNTHESIZED LAST FROM SECTIONS 2-9 -->
+  <!-- AI NOTE: Complete Sections 2-9 (and every Section Conclusion) FIRST. Set one <span class="picked">☑ ...</span> in .verdict-choices and mark one .regime-opt as class="regime-opt selected" (others class="regime-opt dimmed"). -->
+  <section class="sec">
+    <h2>1. Executive Verdict, Regime &amp; Action Plan <span class="sec-tag">Read First — Decision Gate</span></h2>
+    <div class="panel">
+      <div class="verdict-bar">
+        <span class="v-title">Checklist Verdict</span>
+        <div class="verdict-choices">
+          <span>☐ Buy Now</span>
+          <span>☐ Buy in Tranches (DCA)</span>
+          <span>☐ Watchlist</span>
+          <span>☐ Pass</span>
+          <span class="bm-pill-choice">☐ B&amp;M "Too Hard" Pile</span>
+        </div>
+      </div>
+
+      <div class="regime-grid">
+        <div class="regime-opt">
+          <strong>☐ Real Floor Is Forming (Contrarian Accumulation)</strong>
+          <em>Strong fundamentals in Buy Zone, selling decelerating (Decel. Down), Fear/Extreme Fear — start staged tranches.</em>
+        </div>
+        <div class="regime-opt">
+          <strong>☐ Confirmed Uptrend &amp; Reclaim (Momentum Entry)</strong>
+          <em>Quality business in Buy/Starter Zone with bullish SMAs, holding trendline, and upward momentum.</em>
+        </div>
+        <div class="regime-opt">
+          <strong>☐ Falling Knife — Wait for Base / Reclaim</strong>
+          <em>Fundamentals intact, but accelerating downward (Accel. Down) below key MAs (Red Gate) — wait for stabilization.</em>
+        </div>
+        <div class="regime-opt">
+          <strong>☐ Wonderful Business, Overpriced — Wait</strong>
+          <em>Passes B&amp;M moat &amp; quality hurdles, but in Wait Zone (&gt; +10% above Target) or Greed — set price alert.</em>
+        </div>
+        <div class="regime-opt">
+          <strong>☐ Value Trap / Peak-Cycle Risk — Avoid</strong>
+          <em>Cheap headline multiples mask deteriorating fundamentals, weak Owner Earnings, heavy debt/SBC, or peak margins.</em>
+        </div>
+        <div class="regime-opt">
+          <strong>☐ "Too Hard" Pile / Thesis Broken — Pass</strong>
+          <em>Outside Circle of Competence, unpredictable 10-year durability, or Thesis-Broken triggers already active.</em>
+        </div>
+      </div>
+
+      <div class="synthesis-line">
+        <strong>Bottom-Line Synthesis (Master Conclusion):</strong> <span class="blank">(Synthesize Sections 2–9 conclusions: moat &amp; earnings quality, EV/Reverse DCF valuation, EPS revisions, user sentiment, technical regime, and exact trigger to act or pass...)</span>
+      </div>
+
+      <div class="kv-grid">
+        <div class="lbl">Planned Allocation</div><div class="blank">____% of portfolio (Role: ____________)</div>
+        <div class="lbl">Time Horizon</div><div class="blank">____+ Years</div>
+        <div class="lbl">Next Major Catalyst</div><div class="full blank">(Earnings date, product/regulatory milestone, guidance watchpoint...)</div>
+        <div class="lbl tall">Thesis-Broken Triggers<span class="sub-hint">(When to sell / walk away)</span></div>
+        <div class="full tall blank">1.<br>2.<br>3.</div>
+      </div>
+
+      <div class="gates-stack">
+        <div class="gate-item gate-bm">
+          <span><span class="bm-badge">B&amp;M</span><strong>10-Year Market Closure Test:</strong> Would you happily own this business privately if exchanges closed for 10 years?</span>
+          <strong>☐ Yes &nbsp;&nbsp; ☐ No</strong>
+        </div>
+        <div class="gate-item gate-sanity">
+          <span><strong>20% Drop Sanity Check:</strong> Comfortable holding or buying more if the stock dropped 20% tomorrow on market noise?</span>
+          <strong>☐ Yes &nbsp;&nbsp; ☐ No</strong>
+        </div>
+        <div class="gate-item gate-macro">
+          <span><strong>Global Fear &amp; Greed Index (Date: ________):</strong> <strong>___ / 100</strong> <em>(Macro / yield / sentiment context)</em></span>
+          <span>☐ Ext. Fear (0–24) &nbsp; ☐ Fear (25–44) &nbsp; ☐ Neutral &nbsp; ☐ Greed &nbsp; ☐ Ext. Greed</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 2: VALUATION, PEER MULTIPLES & ACTION ZONES -->
+  <!-- AI NOTE: Target = Anchor * (1 - Discount%). Watch top = Target * 1.10. Compute EV = MCap + Debt - Cash and Reverse DCF implied 5-10Y FCF growth rate at 10-12% hurdle. End with Section 2 Conclusion. -->
+  <section class="sec">
+    <h2>2. Valuation, Peer Multiples &amp; Action Zones <span class="sec-tag">Margin of Safety</span></h2>
+    <div class="vol-bar">
+      <strong>Volatility Tier (Beta: _____):</strong>
+      <span>☐ Low (&lt; 1.0): 10–15% off</span>
+      <span>☐ Moderate (1.0–1.5): 15–25% off</span>
+      <span>☐ High (&gt; 1.5): 25–35%+ off</span>
+    </div>
+
+    <div class="val-grid">
+      <div class="lbl">Anchor Price &amp; Discount %</div><div class="val blank">______ (Source: __________) / ___% off</div>
+      <div class="lbl">Calculated Target Price</div><div class="val blank">______</div>
+      <div class="lbl">Current vs. Target (%)</div><div class="val blank">______ (___% vs. Target)</div>
+      <div class="lbl">Cash / Book Floor per Share</div><div class="val blank">Cash: ______/sh · BVPS: ______/sh</div>
+      <div class="lbl">Implied Growth (Reverse DCF)</div><div class="val blank">___%/yr FCF growth priced in (10–12% hurdle)</div>
+      <div class="lbl">Enterprise Value (EV)</div><div class="val blank">______ (MCap + Debt − Cash)</div>
+    </div>
+
+    <div class="bm-val-grid">
+      <div class="bm-lbl"><span class="bm-badge">B&amp;M</span> Owner Earnings Yield</div>
+      <div class="blank">____% (Owner Earnings / MCap) vs. 10Y Bond: ____%</div>
+      <div class="bm-lbl"><span class="bm-badge">B&amp;M</span> Quality / Price</div>
+      <div>☐ Wonderful @ Fair &nbsp; ☐ Cigar Butt &nbsp; ☐ Overpriced</div>
+    </div>
+
+    <div class="multiples-wrap">
+      <table class="multiples-table">
+        <thead>
+          <tr>
+            <th>Multiples vs. History &amp; Peers</th>
+            <th>TTM P/E</th>
+            <th>Fwd P/E</th>
+            <th>EV/EBIT</th>
+            <th>P/S</th>
+            <th>P/FCF</th>
+            <th>Margin / ROIC &amp; Relative Context</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="target-row">
+            <td>[Target Company]</td><td></td><td></td><td></td><td></td><td></td><td></td>
+          </tr>
+          <tr>
+            <td>5-Year Historical Avg / Med</td><td></td><td></td><td></td><td></td><td></td><td></td>
+          </tr>
+          <tr>
+            <td>Peer 1:</td><td></td><td></td><td></td><td></td><td></td><td></td>
+          </tr>
+          <tr>
+            <td>Peer 2:</td><td></td><td></td><td></td><td></td><td></td><td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <table class="zones">
+      <thead><tr><th>Action Zone</th><th>Price Range</th><th>Disciplined Action Rule</th></tr></thead>
+      <tbody>
+        <tr><td class="buy">Buy Zone</td><td class="blank">≤ Target (______)</td><td class="blank">Full margin of safety met. Execute staged entry (cap at 25% starter if Technical Gate is Red).</td></tr>
+        <tr><td class="watch">Watch / Starter Zone</td><td class="blank">Target – +10% (______ – ______)</td><td class="blank">Wait for pullback into Buy Zone or confirmed 50-DMA reclaim before scaling in.</td></tr>
+        <tr><td class="wait">Wait Zone</td><td class="blank">&gt; +10% (______)</td><td class="blank">Insufficient margin of safety. Do not chase — set broker/TradingView price alert and wait.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 2 Conclusion (Valuation):</strong> <span class="blank">(What the multiples, EV/EBIT, Reverse DCF implied growth, and Action Zones tell us — cheap/fair/expensive and exact price discipline...)</span>
+    </div>
+  </section>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 3: TECHNICAL TIMING, MOMENTUM & CHART -->
+  <!-- AI NOTE: Compute Trend Momentum by comparing 1M % vs. (3M% / 3) and (6M% / 6). Use .pos / .neg classes on 1Y/3Y/5Y returns. End with Section 3 Conclusion. -->
+  <section class="sec">
+    <h2>3. Technical Timing, Momentum &amp; Price Chart <span class="sec-tag">Entry Discipline</span></h2>
+    <table class="tech-table">
+      <thead><tr><th>Technical Timing Filter</th><th>Current Reading / Key Levels</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Primary Trendline</strong></td><td class="blank"></td><td>☐ Holding &nbsp; ☐ Broken</td></tr>
+        <tr><td><strong>50-Day &amp; 200-Day SMA</strong></td><td class="blank">50-DMA: ______ · 200-DMA: ______ · RSI: ____</td><td>☐ Bullish &nbsp; ☐ Bearish</td></tr>
+        <tr><td><strong>Support / Reclaim Gate</strong></td><td class="blank">Floor: ______ / Reclaim Level: ______</td><td>☐ Green &nbsp; ☐ Yellow &nbsp; ☐ Red</td></tr>
+        <tr>
+          <td><strong>Trend Momentum (Accel / Decel)</strong><span class="sub-hint">1M % vs. 3M÷3 &amp; 6M÷6 monthly pace</span></td>
+          <td class="blank">1M: ____% | 3M: ____% (___%/mo) | 6M: ____% (___%/mo)</td>
+          <td>☐ Accel. Up &nbsp; ☐ Decel. Up<br>☐ Decel. Down &nbsp; ☐ Accel. Down</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="returns-strip">
+      <div><span>1Y Return</span><strong class="blank">_____%</strong></div>
+      <div><span>3Y Return</span><strong class="blank">_____%</strong></div>
+      <div><span>5Y Return</span><strong class="blank">_____%</strong></div>
+    </div>
+
+    <div class="chart-placeholder">
+      <strong>Price Action Summary</strong>
+      <span>ATH: ______ (Date: ______) → 52W High: ______ → 52W Low: ______ → Current: ______ (____% off ATH)</span>
+      <em>(Paste TradingView Chart Screenshot with 50-DMA, 200-DMA, Primary Trendline &amp; Target Buy Zone Here)</em>
+    </div>
+
+    <div class="sec-conclusion">
+      <strong>Section 3 Conclusion (Technicals):</strong> <span class="blank">(What the trendline, SMAs, and Accel/Decel pace imply — healthy uptrend, basing floor, or falling knife to wait out...)</span>
+    </div>
+  </section>
+
+  <!-- SECTION 4: BUSINESS OVERVIEW, CIRCLE OF COMPETENCE & SEGMENTS -->
+  <section class="sec">
+    <h2>4. Business Overview, Circle of Competence &amp; Segments <span class="sec-tag">What You Own</span></h2>
+    <div class="writing-area">
+      <p><strong>Overview &amp; Stage:</strong> <span class="blank">(Core products/services, geographic footprint, maturity stage: high-growth / mature compounder / cyclical / turnaround...)</span></p>
+      <p><strong>Business Model &amp; Core Question:</strong> <span class="blank">(How it makes money, key sector unit KPIs [e.g. NRR, SSS, DIO], and the central question driving 5-year returns...)</span></p>
+    </div>
+
+    <div class="bm-box">
+      <div class="bm-box-title"><span class="bm-badge">B&amp;M</span> Circle of Competence &amp; 10-Year Predictability Gate</div>
+      <div class="bm-inline-grid">
+        <div><strong>1. Simple &amp; Understandable?</strong><br>☐ Yes — Inside Circle &nbsp;&nbsp; ☐ No — "Too Hard" Pile</div>
+        <div><strong>2. 10-Year Durability?</strong><br>☐ Yes — Predictable &nbsp;&nbsp; ☐ Uncertain / High Disruption Risk</div>
+      </div>
+    </div>
+
+    <table class="seg-table">
+      <thead><tr><th>Business Segment / Asset</th><th>Current Status</th><th>Operational Reality, Customers &amp; Key Milestones</th></tr></thead>
+      <tbody>
+        <tr><td class="blank">&nbsp;</td><td class="blank">&nbsp;</td><td class="blank">&nbsp;</td></tr>
+        <tr><td class="blank">&nbsp;</td><td class="blank">&nbsp;</td><td class="blank">&nbsp;</td></tr>
+        <tr><td class="blank">&nbsp;</td><td class="blank">&nbsp;</td><td class="blank">&nbsp;</td></tr>
+      </tbody>
+    </table>
+
+    <div class="etf-strip">
+      <strong>Optional ETF Check:</strong>
+      <span>TER: ____%</span>
+      <span>AUM: ______</span>
+      <span>Dist / Acc: ______</span>
+      <span>Top 10 Weight: ____%</span>
+      <span>Index / Replication: ____________</span>
+    </div>
+
+    <div class="sec-conclusion">
+      <strong>Section 4 Conclusion (Business Engine):</strong> <span class="blank">(What actually drives future earnings growth and whether the model passes the simplicity &amp; 10-year durability test...)</span>
+    </div>
+  </section>
+
+  <!-- SECTION 5: BULL VS. BEAR THESIS & INVERSION -->
+  <section class="sec">
+    <h2>5. Bull vs. Bear Thesis &amp; Munger's Inversion Test <span class="sec-tag">Catalysts &amp; Failure Modes</span></h2>
+    <div class="thesis-grid">
+      <div>
+        <h3>Bull Case — Why It Could Go Up (Catalysts)</h3>
+        <div class="thesis-body">
+          <ul>
+            <li>&nbsp;</li>
+            <li>&nbsp;</li>
+            <li>&nbsp;</li>
+            <li>&nbsp;</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <h3>Bear Case — Why It Could Go Down (Key Risks)</h3>
+        <div class="thesis-body">
+          <ul>
+            <li>&nbsp;</li>
+            <li>&nbsp;</li>
+            <li>&nbsp;</li>
+            <li>&nbsp;</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="bm-box">
+      <div class="bm-box-title"><span class="bm-badge">B&amp;M</span> Munger's Inversion Test ("Invert, Always Invert")</div>
+      <div class="notes-lines" style="font-size: 8.9px; color: var(--bm-ink);">
+        <em>How could this business permanently lose 50%+ of its earning power over the next 5–10 years?</em>
+      </div>
+    </div>
+
+    <div class="sec-conclusion">
+      <strong>Section 5 Conclusion (Risk/Reward Asymmetry):</strong> <span class="blank">(Whether the upside catalysts outweigh permanent-impairment risks, and the #1 swing factor deciding who wins...)</span>
+    </div>
+  </section>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 6: FINANCIAL HEALTH & B&M QUALITY SCORECARD -->
+  <!-- AI NOTE: Include Earnings Quality (FCF/NI cash conversion & GAAP vs. Non-GAAP gap), Net Debt/EBITDA + maturity wall, 3M/6M EPS revisions, and Incremental ROIC (ROIIC). End with Section 6 Conclusion. -->
+  <section class="sec">
+    <h2>6. Financial Health &amp; Buffett/Munger Quality Scorecard <span class="sec-tag">Numbers &amp; Balance Sheet</span></h2>
+    <table class="fin-table">
+      <thead><tr><th>Financial Metric</th><th>Latest Figure</th><th>Context, YoY/QoQ Trend &amp; One-Time Items</th></tr></thead>
+      <tbody>
+        <tr><td>Latest Period Consolidated Revenue<span class="sub-hint">(Period ended: ____________)</span></td><td></td><td></td></tr>
+        <tr><td>Core Segment / ARR / Guidance Outlook</td><td></td><td></td></tr>
+        <tr><td>Latest Period GAAP Net Income / EPS</td><td></td><td></td></tr>
+        <tr><td>Gross &amp; Operating Margins</td><td></td><td></td></tr>
+        <tr><td>Trailing 12-Month Net Income / FCF</td><td></td><td></td></tr>
+        <tr><td><strong>Earnings Quality: Cash Conv. &amp; GAAP Gap</strong><span class="sub-hint">3–5Y FCF/NI ≥ 80%, WC/Receivables &amp; GAAP vs. Non-GAAP EPS</span></td><td></td><td></td></tr>
+        <tr><td>Total Cash &amp; Working Capital</td><td></td><td></td></tr>
+        <tr><td><strong>Debt, Net Debt/EBITDA &amp; Maturity Wall</strong><span class="sub-hint">Target Net Debt/EBITDA &lt; 2.0–2.5x; IFRS 16 leases &amp; refi wall</span></td><td></td><td></td></tr>
+        <tr><td><strong>Next Report &amp; 3M/6M EPS Revisions</strong><span class="sub-hint">Report date, consensus est. &amp; forward EPS/Rev revision trend (↑/↓)</span></td><td></td><td></td></tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>ROE, ROIC &amp; Incremental ROIC (ROIIC)</strong><span class="sub-hint">Target: ≥ 15% without heavy leverage; return on new CapEx</span></td>
+          <td></td><td></td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Owner Earnings (Ex-SBC)</strong><span class="sub-hint">Net Income + D&amp;A − Maintenance CapEx (± WC − SBC)</span></td>
+          <td></td><td></td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Financial Fortress (Debt Check)</strong><span class="sub-hint">Net Debt/EBITDA &lt; 2.5x, D/E ≤ 0.5 (ex-lease) &amp; Int. Cov.</span></td>
+          <td></td><td></td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>10-Year Earnings Consistency</strong><span class="sub-hint">Steady upward EPS/FCF across cycles vs. boom-bust</span></td>
+          <td></td><td></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 6 Conclusion (Financial Strength &amp; Revisions):</strong> <span class="blank">(What the balance sheet, cash conversion, ROIC/ROIIC, and EPS revisions reveal — genuine fortress compounder or deteriorating fundamentals...)</span>
+    </div>
+  </section>
+
+  <!-- SECTION 7: CAPITAL STRUCTURE & ALLOCATION -->
+  <section class="sec">
+    <h2>7. Capital Structure &amp; Allocation <span class="sec-tag">Dilution, Buybacks &amp; M&amp;A</span></h2>
+    <table class="two-col-table">
+      <thead><tr><th>Capital Allocation Factor</th><th>Findings / Data</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Share Count Trend, Splits, Buybacks &amp; SBC</strong><span class="sub-hint">3–5Y share count trend, reverse splits, active buybacks, dividend yield &amp; SBC dilution</span></td>
+          <td></td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>$1 Retained Earnings Test &amp; M&amp;A Discipline</strong><span class="sub-hint">Has every $1 retained created ≥ $1 in market value over 5–10 yrs? Buybacks below intrinsic value?</span></td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 7 Conclusion (Capital Allocation):</strong> <span class="blank">(Whether management compounds per-share value via smart reinvestment/buybacks or destroys it through dilution/bad M&amp;A...)</span>
+    </div>
+  </section>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 8: LAST 5 EARNINGS REACTIONS & DRAWDOWNS -->
+  <!-- AI NOTE: Log the 5 most recent quarterly prints (newest first) with exact post-earnings price move (.pos / .neg) and key catalyst/guidance trigger. End with Section 8 Conclusion. -->
+  <section class="sec">
+    <h2>8. Last 5 Quarterly Earnings Reactions &amp; Drawdown History <span class="sec-tag">Market Behavior</span></h2>
+    <table class="earnings-table">
+      <thead><tr><th>Quarter / Report Date</th><th>Post-Earnings Move</th><th>Primary Trigger (Beat/Miss, Forward Guidance, News)</th></tr></thead>
+      <tbody>
+        <tr><td></td><td></td><td></td></tr>
+        <tr><td></td><td></td><td></td></tr>
+        <tr><td></td><td></td><td></td></tr>
+        <tr><td></td><td></td><td></td></tr>
+        <tr><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+    <table class="two-col-table" style="margin-top: 4px;">
+      <tbody>
+        <tr>
+          <td><strong>Drawdowns &amp; Recovery History</strong><span class="sub-hint">When it dipped sharply in the past, did it recover—and how long did recovery take?</span></td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 8 Conclusion (Earnings &amp; Drawdown Pattern):</strong> <span class="blank">(How the stock behaves around earnings and recoveries — e.g., wait until after the next print or buy sharp shakeouts...)</span>
+    </div>
+  </section>
+
+  <!-- SECTION 9: MOAT, CUSTOMER SENTIMENT, GOVERNANCE & EXTERNAL RISKS -->
+  <!-- AI NOTE: Check real user sentiment (Reddit, Trustpilot, App Store/G2), customer/supplier concentration (>10%), TTM insider buys vs. sales, and Short Interest % of float & Days to Cover. End with Section 9 Conclusion. -->
+  <section class="sec">
+    <h2>9. Moat, Customer Sentiment, Governance &amp; External Risks <span class="sec-tag">Durability &amp; Headwinds</span></h2>
+    <table class="two-col-table">
+      <thead><tr><th>Due Diligence Factor</th><th>Findings / Data</th></tr></thead>
+      <tbody>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Moat, Pricing Power &amp; Concentration</strong><span class="sub-hint">☐ Brand ☐ Switching Costs ☐ Network ☐ Cost/Scale. Rivals, &gt;10% customer/supplier reliance &amp; bubble check.</span></td>
+          <td class="blank">☐ Brand &nbsp; ☐ Switching Costs &nbsp; ☐ Network &nbsp; ☐ Cost/Scale<br>Rivals, Concentration &amp; Bubble Check:</td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Customer / User Sentiment &amp; Product Love</strong><span class="sub-hint">Reddit, forums, Trustpilot, App Store/G2 &amp; merchant reviews. Loved or merely tolerated?</span></td>
+          <td class="blank">☐ Beloved &nbsp;&nbsp; ☐ Mixed / Utility &nbsp;&nbsp; ☐ Resented (Vulnerable if Rival Arrives)<br>Praise / Complaints:</td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Management Integrity, Candor &amp; Insiders</strong><span class="sub-hint">Admits mistakes honestly? Avoids empire-building M&amp;A? Insider buying/ownership %.</span></td>
+          <td></td>
+        </tr>
+        <tr>
+          <td><strong>Institutional, Street Coverage &amp; Short Interest</strong><span class="sub-hint">Top holders, Street Buy/Hold/Sell &amp; 12M target, plus Short Interest % of float &amp; Days to Cover.</span></td>
+          <td></td>
+        </tr>
+        <tr>
+          <td><strong>Government, Policy &amp; Regulatory Risk</strong><span class="sub-hint">Subsidies, contracts, tariffs, taxes, geopolitics, lawsuits, or regulatory headwinds.</span></td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 9 Conclusion (Moat, Sentiment &amp; Risk Cap):</strong> <span class="blank">(Whether moat durability, customer love, governance, short interest, and external risks justify a core stake, capped satellite, or pass...)</span>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.getElementById("themeToggle");
+    var icon = document.getElementById("themeIcon");
+    var label = document.getElementById("themeLabel");
+
+    function syncButton() {
+      var isLight = root.getAttribute("data-theme") === "light";
+      icon.textContent = isLight ? "☾" : "☀";
+      label.textContent = isLight ? "Dark Mode" : "Light Mode";
+    }
+
+    btn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem("dd-worksheet-theme", next);
+      } catch (e) {}
+      syncButton();
+    });
+
+    syncButton();
+  })();
+</script>
+</body>
+</html>

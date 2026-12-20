@@ -1,0 +1,18 @@
+{
+  "name": "stonks",
+  "version": "1.0.0",
+  "description": "Local stock screener, AI deep-dive & comparison workspace, and daily price-alert monitor for Windows.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "start": "node gui.ts --open",
+    "alerts": "node check_alerts.ts",
+    "scan": "node screen_local.ts"
+  },
+  "dependencies": {
+    "yahoo-finance2": "^4.0.6"
+  }
+}

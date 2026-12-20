@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Personal config, webhooks & local runtime data
+settings.json
+alerts.json
+alert_state.json
+scan_checkpoint.json
+reports/
+
+# Generated prompt files & local Windows shortcuts (contain machine-specific paths)
+stage2_prompt_*.md
+deep_dive_*.md
+*.lnk
+
+# Local-only legacy / scratch files
+debug_*.ts
+run_alerts.bat
+
+# OS / Editor
+.DS_Store
+Thumbs.db

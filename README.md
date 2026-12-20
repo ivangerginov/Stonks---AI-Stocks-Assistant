@@ -1,0 +1,27 @@
+# Stonks
+
+A local-first desktop app for finding quality stocks, running AI-assisted deep dives, comparing finalists, and tracking buy targets. Everything runs locally on your PC using Node.js with a single npm dependency (`yahoo-finance2`) and no cloud accounts or paid APIs.
+
+## What it does
+
+- **Scan the market** — Filters global stocks (World ETF, US, EU, Asia, South America) locally on ROIC, owner earnings yield, net debt, revenue growth, share dilution, and stock-based comp. Builds a Stage 2 prompt for Gemini (or any AI) to cut value traps, and displays the returned shortlist in-app.
+- **Deep-dive a stock** — Builds a compact research prompt for any ticker and renders the AI's JSON response into a printable 4-page worksheet inside a PDF-style viewer (with independent zoom and full-screen focus mode).
+- **Compare stocks** — Bundles 2+ of your saved deep-dive reports into a head-to-head comparison prompt focused on 5-year upside, downside risk, and tradeoffs, then displays the ranked verdict.
+- **Check market & alerts** — Monitors S&P 500 pullbacks, CNN Fear & Greed sentiment, and your price targets on demand or automatically in the background (Mon–Fri via Windows Task Scheduler), with optional Discord notifications and scheduled background market scans.
+- **Price watchlist** — Tracks your buy/sell target prices in each stock's native currency.
+
+## Install (Windows 10 / 11)
+
+1. Click **Code → Download ZIP** on GitHub and extract the folder (or run `git clone <repo-url>`).
+2. Double-click **`Install.bat`**.
+   - Checks for Node.js v22+ and installs Node.js LTS automatically via `winget` if missing.
+   - Installs npm packages (`yahoo-finance2`).
+   - Creates a **Stonks** shortcut on your Desktop.
+   - Optionally asks for a Discord webhook URL and sets up the daily background alert check in Windows Task Scheduler.
+3. Launch anytime from the Desktop shortcut or **`Stonks.bat`**.
+
+## Notes
+
+- **Customize everything in Settings:** Scanner cutoffs, S&P 500 alert thresholds, cooldowns, automatic scan interval (every X days), notification sounds, and your Discord webhook can all be changed in the app's **Settings** page (with one-click reset to defaults).
+- **Local data stays local:** Your watchlist (`alerts.json`), settings & Discord webhook (`settings.json`), and saved reports (`reports/`) are gitignored and never leave your machine.
+- **CLI / Task Scheduler:** Running `Stonks.bat --auto` runs the alert check headlessly without opening a browser window.
