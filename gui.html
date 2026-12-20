@@ -2873,6 +2873,114 @@
       display: flex;
     }
 
+    /* Info Icon Hover Tooltip */
+    .field-label-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .info-tip-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .info-tip-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      border: 1px solid var(--border-accent);
+      background: var(--emerald-soft);
+      color: var(--emerald-ink);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 11px;
+      font-weight: 700;
+      font-style: italic;
+      line-height: 1;
+      padding: 0;
+      cursor: help;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+    }
+
+    .info-tip-btn:hover,
+    .info-tip-btn:focus-visible {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: #fff;
+      outline: none;
+      transform: scale(1.06);
+    }
+
+    .info-tip-popover {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 10px);
+      width: min(370px, calc(100vw - 44px));
+      padding: 13px 15px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-lg);
+      color: var(--ink);
+      text-transform: none;
+      letter-spacing: 0;
+      font-weight: 400;
+      z-index: 60;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(4px);
+      transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+    }
+
+    .info-tip-popover::after {
+      content: "";
+      position: absolute;
+      left: 12px;
+      top: 100%;
+      width: 10px;
+      height: 10px;
+      background: var(--surface-2);
+      border-right: 1px solid var(--border-strong);
+      border-bottom: 1px solid var(--border-strong);
+      transform: translateY(-5px) rotate(45deg);
+    }
+
+    .info-tip-wrap:hover .info-tip-popover,
+    .info-tip-wrap:focus-within .info-tip-popover {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
+    .info-tip-title {
+      font-size: 12.5px;
+      font-weight: 750;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+
+    .info-tip-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--ink-secondary);
+    }
+
+    .info-tip-list strong {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
     @media (max-width: 520px) {
       .target-form-grid, .settings-grid { grid-template-columns: 1fr; }
       .ticker-input { max-width: none; }
@@ -3239,7 +3347,21 @@
 
           <div class="compare-actions-bar">
             <div class="field">
-              <span class="field-label">Decision focus</span>
+              <div class="field-label-row">
+                <span class="field-label">Decision focus</span>
+                <span class="info-tip-wrap">
+                  <button type="button" class="info-tip-btn" aria-label="About decision focus options" aria-describedby="focusTipPopover">i</button>
+                  <div id="focusTipPopover" class="info-tip-popover" role="tooltip">
+                    <div class="info-tip-title">How each decision focus guides the AI verdict</div>
+                    <ul class="info-tip-list">
+                      <li><strong>Balanced:</strong> Optimizes for the best risk-adjusted 5-year compounding, weighing upside, margin of safety, moat durability, and downside protection together.</li>
+                      <li><strong>Max 5Y upside:</strong> Prioritizes the highest realistic 5-year return and per-share growth potential, while still flagging valuation or thesis-break risks.</li>
+                      <li><strong>Lowest risk:</strong> Favors capital preservation — strong balance sheet, predictable earnings, and smaller drawdowns over chasing higher upside.</li>
+                      <li><strong>Split vs. single:</strong> Explicitly tests whether putting 100% into the #1 pick beats splitting capital across 2+ uncorrelated finalists.</li>
+                    </ul>
+                  </div>
+                </span>
+              </div>
               <div class="pill-group" id="compareFocusGroup" role="group" aria-label="Decision focus">
                 <button type="button" class="pill-opt active" data-focus="balanced">Balanced</button>
                 <button type="button" class="pill-opt" data-focus="upside">Max 5Y upside</button>
@@ -3318,21 +3440,23 @@
         </div>
 
         <div id="alertsIdleCard" class="panel">
-          <div class="controls-row" style="justify-content: space-between; align-items: center;">
-            <div class="telemetry-grid" style="flex: 1;">
-              <div class="metric-pill">
-                <span class="metric-label">Monitored targets</span>
-                <span id="alertsViewCount" class="metric-value mono">0</span>
-              </div>
-              <div class="metric-pill">
-                <span class="metric-label">Market indicators</span>
-                <span class="metric-value">S&amp;P 500 · Fear &amp; Greed</span>
-              </div>
-              <div class="metric-pill">
-                <span class="metric-label">Notifications</span>
-                <span class="metric-value">Discord on trigger</span>
-              </div>
+          <div class="telemetry-grid">
+            <div class="metric-pill">
+              <span class="metric-label">Monitored targets</span>
+              <span id="alertsViewCount" class="metric-value mono">0</span>
             </div>
+            <div class="metric-pill">
+              <span class="metric-label">Market indicators</span>
+              <span class="metric-value">S&amp;P 500 · Fear &amp; Greed</span>
+            </div>
+            <div class="metric-pill">
+              <span class="metric-label">Notifications</span>
+              <span class="metric-value">Discord on trigger</span>
+            </div>
+          </div>
+
+          <div class="compare-actions-bar">
+            <span class="setting-hint">Pulls live market data and checks every price target immediately.</span>
             <button id="runAlertsBtn" type="button" class="btn btn-primary" data-run-trigger>
               ▶ Run alerts check now
             </button>
