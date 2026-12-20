@@ -2648,8 +2648,8 @@
 
     .skipped-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-      gap: 6px;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 8px;
     }
 
     .skipped-chip {
@@ -2677,6 +2677,200 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .skipped-chip-rich {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .skipped-chip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .skipped-chip-name {
+      color: var(--ink-secondary);
+      font-size: 11.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .skipped-persistent {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .skipped-persistent.visible {
+      display: flex;
+    }
+
+    .skipped-persistent-body {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .skipped-persistent.open .skipped-persistent-body {
+      display: flex;
+    }
+
+    .skipped-persistent.open .skipped-caret {
+      transform: rotate(90deg);
+    }
+
+    /* Multi-Company Research Batch Selection & Chip Tray */
+    .batch-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+
+    .batch-toolbar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .batch-toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .batch-toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .batch-add-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .batch-add-inline input {
+      width: 148px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .ticker-chip-tray {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .ticker-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      border: 1px solid var(--border-accent);
+      color: var(--emerald-ink);
+      font-size: 12px;
+      font-weight: 750;
+    }
+
+    .ticker-chip.custom {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      color: var(--gold-ink);
+    }
+
+    .ticker-chip-remove {
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 13px;
+      line-height: 1;
+      opacity: 0.78;
+    }
+
+    .ticker-chip-remove:hover {
+      opacity: 1;
+    }
+
+    .batch-hint {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .batch-hint.warn {
+      color: var(--gold-ink);
+      font-weight: 600;
+    }
+
+    .select-check {
+      width: 19px;
+      height: 19px;
+      border-radius: 6px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface-subtle);
+      display: inline-grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: transparent;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .select-check.checked {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: #fff;
+    }
+
+    .company-card.selectable,
+    .stage2-card.selectable {
+      cursor: pointer;
+    }
+
+    .company-card.selected,
+    .stage2-card.selected {
+      border-color: var(--border-accent);
+      box-shadow: 0 0 0 2px var(--emerald-soft);
+    }
+
+    .dd-batch-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .dd-batch-wrap.visible {
+      display: flex;
     }
 
     @media (max-width: 520px) {
@@ -2859,6 +3053,26 @@
         <!-- Scan Progress & Passed Companies (only visible for scan runs) -->
         <div id="scanProgressHost"></div>
 
+        <!-- Persistent Last Scan Skipped Companies Summary -->
+        <div id="lastScanSkippedPanel" class="panel skipped-persistent">
+          <div class="skipped-bar">
+            <button id="lastSkippedToggleBtn" type="button" class="skipped-toggle" aria-expanded="false">
+              <span class="skipped-caret" aria-hidden="true">▸</span>
+              <span id="lastSkippedSummaryText">Last scan skipped companies</span>
+            </button>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button id="lastSkippedCopyBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Copy skipped list</button>
+              <button id="lastSkippedDismissBtn" type="button" class="btn btn-ghost btn-sm">Dismiss</button>
+            </div>
+          </div>
+          <div id="lastSkippedMeta" class="setting-hint"></div>
+          <div class="skipped-persistent-body">
+            <div class="skipped-list-wrap" style="display: block; max-height: 260px;">
+              <div id="lastSkippedGrid" class="skipped-grid"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Stage 2 AI Shortlist (Paste Gemini JSON Response) -->
         <div class="panel">
           <div class="settings-panel-head">
@@ -2895,33 +3109,55 @@
             <div class="subview-kicker">2 · Research</div>
             <h2 id="analyzeTitle" class="subview-title">Deep-dive a stock</h2>
             <p class="subview-desc">
-              Generates a complete institutional research prompt for any stock — valuation, moat, financial health, governance, and entry zones — copied straight to your clipboard for Gemini.
+              Generates a complete institutional research prompt for one or multiple stocks — valuation, moat, financial health, governance, and entry zones — copied straight to your clipboard for Gemini.
             </p>
           </div>
         </div>
 
         <form id="deepDiveForm" class="panel">
           <div class="controls-row">
-            <div class="field" style="flex: 1; min-width: 190px;">
-              <label class="field-label" for="deepDiveTicker">Stock ticker</label>
+            <div class="field" style="flex: 1; min-width: 210px;">
+              <label class="field-label" for="deepDiveTicker">Stock ticker (or comma-separated list)</label>
               <input
                 id="deepDiveTicker"
                 type="text"
                 class="mono ticker-input"
-                placeholder="e.g. CPRT, ASML.AS"
+                style="max-width: 320px;"
+                placeholder="e.g. CPRT or CPRT, NFLX, DXCM"
                 autocomplete="off"
                 spellcheck="false"
               >
             </div>
 
+            <button id="addDeepDiveBatchBtn" type="button" class="btn btn-ghost">
+              + Add to batch
+            </button>
+
             <button id="runDeepDiveBtn" type="submit" class="btn btn-primary" data-run-trigger>
               Generate &amp; copy prompt
             </button>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <span id="ddBatchHint" class="batch-hint">Research 1 stock or batch multiple at once — sweet spot is 2–3 companies per prompt for full depth.</span>
+          </div>
+
+          <div id="ddBatchWrap" class="dd-batch-wrap">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <div id="ddBatchChips" class="ticker-chip-tray"></div>
+              <button id="ddBatchClearBtn" type="button" class="btn btn-ghost btn-sm">Clear list</button>
+            </div>
           </div>
         </form>
 
         <!-- Deep-Dive Progress Host -->
         <div id="analyzeProgressHost"></div>
+
+        <!-- Multi-Report Saved Handoff Banner -->
+        <div id="ddBatchSavedBar" class="handoff-bar">
+          <span id="ddBatchSavedText" class="handoff-text">Saved reports to your library.</span>
+          <button id="ddBatchCompareBtn" type="button" class="btn btn-gold btn-sm">Compare these stocks →</button>
+        </div>
 
         <!-- Paste AI Deep-Dive Result -->
         <div class="panel panel-gold">
@@ -3760,9 +3996,27 @@
       var discardCheckpointBtn = document.getElementById("discardCheckpointBtn");
       var deepDiveForm = document.getElementById("deepDiveForm");
       var deepDiveTicker = document.getElementById("deepDiveTicker");
+      var addDeepDiveBatchBtn = document.getElementById("addDeepDiveBatchBtn");
+      var runDeepDiveBtn = document.getElementById("runDeepDiveBtn");
+      var ddBatchWrap = document.getElementById("ddBatchWrap");
+      var ddBatchHint = document.getElementById("ddBatchHint");
+      var ddBatchClearBtn = document.getElementById("ddBatchClearBtn");
+      var ddBatchChips = document.getElementById("ddBatchChips");
+      var ddBatchSavedBar = document.getElementById("ddBatchSavedBar");
+      var ddBatchSavedText = document.getElementById("ddBatchSavedText");
+      var ddBatchCompareBtn = document.getElementById("ddBatchCompareBtn");
+      var lastBatchSavedIds = [];
       var analyzeHandoff = document.getElementById("analyzeHandoff");
       var handoffText = document.getElementById("handoffText");
       var handoffBtn = document.getElementById("handoffBtn");
+      var lastScanSkippedPanel = document.getElementById("lastScanSkippedPanel");
+      var lastSkippedToggleBtn = document.getElementById("lastSkippedToggleBtn");
+      var lastSkippedSummaryText = document.getElementById("lastSkippedSummaryText");
+      var lastSkippedCopyBtn = document.getElementById("lastSkippedCopyBtn");
+      var lastSkippedDismissBtn = document.getElementById("lastSkippedDismissBtn");
+      var lastSkippedMeta = document.getElementById("lastSkippedMeta");
+      var lastSkippedGrid = document.getElementById("lastSkippedGrid");
+      var lastScanSkippedData = null;
       var runAlertsBtn = document.getElementById("runAlertsBtn");
       var alertsViewCount = document.getElementById("alertsViewCount");
       var alertsIdleCard = document.getElementById("alertsIdleCard");
@@ -3796,6 +4050,126 @@
       var lastSkippedTickers = [];
       var copyResultBtn = document.getElementById("copyResultBtn");
 
+      function renderSkippedChipCard(item) {
+        var chip = document.createElement("div");
+        chip.className = "skipped-chip-rich";
+        var top = document.createElement("div");
+        top.className = "skipped-chip-top";
+        var left = document.createElement("span");
+        left.className = "skipped-chip-left";
+        var sym = document.createElement("strong");
+        sym.className = "mono";
+        sym.textContent = item.symbol;
+        left.appendChild(sym);
+        top.appendChild(left);
+        if (item.region) {
+          var reg = document.createElement("span");
+          reg.className = "cc-region";
+          reg.textContent = item.region;
+          top.appendChild(reg);
+        }
+        chip.appendChild(top);
+        if (item.name && item.name !== item.symbol) {
+          var nm = document.createElement("div");
+          nm.className = "skipped-chip-name";
+          nm.textContent = item.name;
+          nm.title = item.name;
+          chip.appendChild(nm);
+        }
+        var rsn = document.createElement("div");
+        rsn.className = "skipped-reason";
+        rsn.textContent = item.reason || "No data";
+        rsn.title = item.reason || "No data";
+        chip.appendChild(rsn);
+        return chip;
+      }
+
+      function formatSkippedCopyLines(list) {
+        return list.map(function (s) {
+          return (
+            s.symbol +
+            (s.region ? " [" + s.region + "]" : "") +
+            (s.name ? " (" + s.name + ")" : "") +
+            " — " +
+            (s.reason || "No data")
+          );
+        }).join("\n");
+      }
+
+      function renderLastScanSkipped(report) {
+        lastScanSkippedData = report || null;
+        if (!report) {
+          lastScanSkippedPanel.classList.remove("visible", "open");
+          lastSkippedToggleBtn.setAttribute("aria-expanded", "false");
+          lastSkippedGrid.innerHTML = "";
+          return;
+        }
+        var list = Array.isArray(report.skipped) ? report.skipped : [];
+        lastScanSkippedPanel.classList.add("visible");
+        var dateLabel = formatHumanDate(report.date || "");
+        var metaBits = [];
+        if (report.regionLabel) metaBits.push(report.regionLabel);
+        if (dateLabel) metaBits.push(dateLabel);
+        if (report.totalScanned) metaBits.push(report.totalScanned + " scanned");
+        if (report.fallbackResolvedCount > 0) metaBits.push(report.fallbackResolvedCount + " auto-resolved via symbol search");
+        if (report.secFallbackCount > 0) metaBits.push(report.secFallbackCount + " rescued via SEC EDGAR");
+        lastSkippedMeta.textContent = metaBits.join(" · ");
+
+        if (list.length === 0) {
+          lastSkippedSummaryText.textContent = "Last scan: 0 companies skipped — every ticker fetched cleanly";
+          lastSkippedCopyBtn.style.display = "none";
+          lastScanSkippedPanel.classList.remove("open");
+          lastSkippedToggleBtn.setAttribute("aria-expanded", "false");
+          lastSkippedGrid.innerHTML = "";
+          return;
+        }
+
+        lastSkippedSummaryText.textContent =
+          "Last scan skipped companies (" + list.length + ") — click to inspect why";
+        lastSkippedCopyBtn.style.display = "inline-flex";
+        lastSkippedGrid.innerHTML = "";
+        list.forEach(function (item) {
+          lastSkippedGrid.appendChild(renderSkippedChipCard(item));
+        });
+      }
+
+      async function loadLastScanSkipped() {
+        try {
+          var res = await apiJson("/api/scan-skipped");
+          renderLastScanSkipped(res.report || null);
+        } catch (e) {}
+      }
+
+      lastSkippedToggleBtn.addEventListener("click", function () {
+        if (!lastScanSkippedData || !lastScanSkippedData.skipped || lastScanSkippedData.skipped.length === 0) return;
+        var nextOpen = !lastScanSkippedPanel.classList.contains("open");
+        lastScanSkippedPanel.classList.toggle("open", nextOpen);
+        lastSkippedToggleBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+      });
+
+      lastSkippedCopyBtn.addEventListener("click", function () {
+        var list = (lastScanSkippedData && lastScanSkippedData.skipped) || [];
+        if (!list.length) return;
+        var txt = formatSkippedCopyLines(list);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            showToast("Copied " + list.length + " skipped companies!");
+          }).catch(function () {
+            showToast("Could not copy to clipboard", "error");
+          });
+        }
+      });
+
+      lastSkippedDismissBtn.addEventListener("click", async function () {
+        try {
+          await apiJson("/api/scan-skipped", { method: "DELETE" });
+          renderLastScanSkipped(null);
+          showToast("Dismissed skipped companies list", "info");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+
       skippedToggleBtn.addEventListener("click", function () {
         var nextOpen = !skippedPanel.classList.contains("open");
         skippedPanel.classList.toggle("open", nextOpen);
@@ -3804,10 +4178,7 @@
 
       copySkippedBtn.addEventListener("click", function () {
         if (!lastSkippedTickers.length) return;
-        var lines = lastSkippedTickers.map(function (s) {
-          return s.symbol + (s.region ? " [" + s.region + "]" : "") + " — " + (s.reason || "No data");
-        });
-        var txt = lines.join("\n");
+        var txt = formatSkippedCopyLines(lastSkippedTickers);
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(txt).then(function () {
             showToast("Copied " + lastSkippedTickers.length + " skipped tickers!");
@@ -4026,9 +4397,128 @@
         }
       }
 
+      var ddBatchTickers = [];
+
+      function parseTickersInput(raw) {
+        var parts = String(raw || "").split(/[,\s;]+/);
+        var seen = {};
+        var out = [];
+        for (var i = 0; i < parts.length; i++) {
+          var t = parts[i].trim().toUpperCase();
+          if (t && /^[A-Z0-9.=^/-]{1,20}$/.test(t) && !seen[t]) {
+            seen[t] = true;
+            out.push(t);
+          }
+        }
+        return out;
+      }
+
+      function getEffectiveDeepDiveTickers() {
+        var typed = parseTickersInput(deepDiveTicker.value);
+        var seen = {};
+        var merged = [];
+        ddBatchTickers.concat(typed).forEach(function (t) {
+          if (!seen[t]) {
+            seen[t] = true;
+            merged.push(t);
+          }
+        });
+        return merged;
+      }
+
+      function renderDeepDiveBatchTray() {
+        ddBatchChips.innerHTML = "";
+        var total = getEffectiveDeepDiveTickers().length;
+        if (ddBatchTickers.length > 0) {
+          ddBatchWrap.classList.add("visible");
+          ddBatchTickers.forEach(function (sym) {
+            var chip = document.createElement("span");
+            chip.className = "ticker-chip mono";
+            chip.appendChild(document.createTextNode(sym));
+            var rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "ticker-chip-remove";
+            rm.textContent = "×";
+            rm.title = "Remove " + sym;
+            rm.addEventListener("click", function () {
+              ddBatchTickers = ddBatchTickers.filter(function (x) { return x !== sym; });
+              renderDeepDiveBatchTray();
+              syncAnalyzeHandoff();
+            });
+            chip.appendChild(rm);
+            ddBatchChips.appendChild(chip);
+          });
+        } else {
+          ddBatchWrap.classList.remove("visible");
+        }
+
+        if (total > 4) {
+          ddBatchHint.className = "batch-hint warn";
+          ddBatchHint.textContent = total + " stocks selected — sweet spot is 2–3 companies per prompt (5+ risks shorter answers or JSON cutoff).";
+        } else if (total === 4) {
+          ddBatchHint.className = "batch-hint warn";
+          ddBatchHint.textContent = "4 stocks selected — works well for large caps, though 2–3 companies per prompt is the sweet spot for maximum depth.";
+        } else if (total > 1) {
+          ddBatchHint.className = "batch-hint";
+          ddBatchHint.textContent = total + " stocks selected · Right in the sweet spot (2–3 companies per prompt).";
+        } else {
+          ddBatchHint.className = "batch-hint";
+          ddBatchHint.textContent = "Research 1 stock or batch multiple at once — sweet spot is 2–3 companies per prompt for full depth.";
+        }
+
+        if (total > 1) {
+          runDeepDiveBtn.textContent = "Generate & copy prompt (" + total + " stocks)";
+        } else {
+          runDeepDiveBtn.textContent = "Generate & copy prompt";
+        }
+      }
+
+      function addTickersToDeepDive(list) {
+        var added = 0;
+        list.forEach(function (sym) {
+          if (ddBatchTickers.indexOf(sym) === -1) {
+            ddBatchTickers.push(sym);
+            added++;
+          }
+        });
+        renderDeepDiveBatchTray();
+        syncAnalyzeHandoff();
+        return added;
+      }
+
+      addDeepDiveBatchBtn.addEventListener("click", function () {
+        var parsed = parseTickersInput(deepDiveTicker.value);
+        if (parsed.length === 0) {
+          showToast("Type one or more tickers first (e.g. CPRT, NFLX)", "error");
+          deepDiveTicker.focus();
+          return;
+        }
+        addTickersToDeepDive(parsed);
+        deepDiveTicker.value = "";
+        deepDiveTicker.focus();
+      });
+
+      ddBatchClearBtn.addEventListener("click", function () {
+        ddBatchTickers = [];
+        renderDeepDiveBatchTray();
+        syncAnalyzeHandoff();
+      });
+
+      ddBatchCompareBtn.addEventListener("click", function () {
+        if (lastBatchSavedIds.length >= 2) {
+          compareState.selectedIds = {};
+          lastBatchSavedIds.forEach(function (id) {
+            compareState.selectedIds[id] = true;
+          });
+          renderComparePicker();
+        }
+        navigate("compare");
+      });
+
       function syncAnalyzeHandoff() {
-        var sym = deepDiveTicker.value.trim().toUpperCase();
-        if (sym) {
+        var list = getEffectiveDeepDiveTickers();
+        if (list.length === 1) {
+          var sym = list[0];
           analyzeHandoff.classList.add("visible");
           handoffText.textContent = "Done reviewing " + sym + " in Gemini? Save its target buy price.";
           handoffBtn.textContent = "Set target for " + sym + " →";
@@ -4039,6 +4529,8 @@
 
       function openAnalyzeFor(symbol, companyName) {
         var clean = String(symbol || "").trim().toUpperCase();
+        ddBatchTickers = [];
+        ddBatchSavedBar.classList.remove("visible");
         deepDiveTicker.value = clean;
         qaSymbol.value = clean;
         var existing = findAlertBySymbol(clean);
@@ -4049,9 +4541,39 @@
         } else if (companyName) {
           qaLabel.value = companyName;
         }
+        renderDeepDiveBatchTray();
         syncQuickAddHint();
         syncAnalyzeHandoff();
         navigate("analyze");
+      }
+
+      function openAnalyzeBatch(tickers, autoRun) {
+        var cleanList = parseTickersInput(Array.isArray(tickers) ? tickers.join(",") : String(tickers || ""));
+        if (cleanList.length === 0) {
+          showToast("Select or add at least 1 company first", "error");
+          return;
+        }
+        ddBatchSavedBar.classList.remove("visible");
+        if (cleanList.length === 1) {
+          ddBatchTickers = [];
+          deepDiveTicker.value = cleanList[0];
+          qaSymbol.value = cleanList[0];
+        } else {
+          ddBatchTickers = cleanList.slice();
+          deepDiveTicker.value = "";
+        }
+        renderDeepDiveBatchTray();
+        syncQuickAddHint();
+        syncAnalyzeHandoff();
+        navigate("analyze");
+        if (autoRun) {
+          startTask({
+            action: "deep_dive",
+            tickers: cleanList,
+            ticker: cleanList[0],
+            saveFile: false
+          });
+        }
       }
 
       function openTargetFor(symbol) {
@@ -4072,16 +4594,20 @@
       }
 
       deepDiveTicker.addEventListener("input", function () {
-        var val = deepDiveTicker.value.toUpperCase();
-        qaSymbol.value = val.trim();
-        syncQuickAddHint();
+        var list = parseTickersInput(deepDiveTicker.value);
+        if (list.length === 1 && ddBatchTickers.length === 0) {
+          qaSymbol.value = list[0];
+          syncQuickAddHint();
+        }
+        renderDeepDiveBatchTray();
         syncAnalyzeHandoff();
       });
 
       qaSymbol.addEventListener("input", syncQuickAddHint);
 
       handoffBtn.addEventListener("click", function () {
-        openTargetFor(deepDiveTicker.value);
+        var list = getEffectiveDeepDiveTickers();
+        openTargetFor(list[0] || deepDiveTicker.value);
       });
 
       // --- Pill Controls ---
@@ -4120,15 +4646,210 @@
         }
       }
 
-      function renderPassedCompanyCard(c) {
+      // --- Scan Multi-Company Selection State (Stage 1 Passed & Stage 2 Shortlist) ---
+      var scanPassedSel = { selected: {}, custom: [] };
+      var stage2Sel = { selected: {}, custom: [] };
+      var lastStage2ReportCache = null;
+
+      function getCombinedSelection(selState, baseSymbols) {
+        var seen = {};
+        var out = [];
+        baseSymbols.forEach(function (sym) {
+          if (selState.selected[sym] && !seen[sym]) {
+            seen[sym] = true;
+            out.push(sym);
+          }
+        });
+        selState.custom.forEach(function (sym) {
+          if (!seen[sym]) {
+            seen[sym] = true;
+            out.push(sym);
+          }
+        });
+        return out;
+      }
+
+      function buildBatchSelectionBar(selState, baseSymbols, onChange) {
+        var bar = document.createElement("div");
+        bar.className = "batch-toolbar";
+
+        var selectedList = getCombinedSelection(selState, baseSymbols);
+        var allBaseSelected =
+          baseSymbols.length > 0 &&
+          baseSymbols.every(function (s) { return Boolean(selState.selected[s]); });
+
+        var top = document.createElement("div");
+        top.className = "batch-toolbar-top";
+
+        var left = document.createElement("div");
+        left.className = "batch-toolbar-left";
+
+        var selAllBtn = document.createElement("button");
+        selAllBtn.type = "button";
+        selAllBtn.className = "btn btn-ghost btn-sm";
+        selAllBtn.textContent = allBaseSelected ? "Deselect all" : "Select all (" + baseSymbols.length + ")";
+        selAllBtn.addEventListener("click", function () {
+          if (allBaseSelected) {
+            baseSymbols.forEach(function (s) { delete selState.selected[s]; });
+          } else {
+            baseSymbols.forEach(function (s) { selState.selected[s] = true; });
+          }
+          onChange();
+        });
+        left.appendChild(selAllBtn);
+
+        if (selectedList.length > 0) {
+          var clearBtn = document.createElement("button");
+          clearBtn.type = "button";
+          clearBtn.className = "btn btn-ghost btn-sm";
+          clearBtn.textContent = "Clear";
+          clearBtn.addEventListener("click", function () {
+            selState.selected = {};
+            selState.custom = [];
+            onChange();
+          });
+          left.appendChild(clearBtn);
+        }
+
+        // Inline "+ Add more" custom ticker control
+        var addWrap = document.createElement("div");
+        addWrap.className = "batch-add-inline";
+        var addInput = document.createElement("input");
+        addInput.type = "text";
+        addInput.className = "mono";
+        addInput.placeholder = "Add ticker...";
+        addInput.setAttribute("aria-label", "Add extra ticker to deep-dive batch");
+        addInput.autocomplete = "off";
+        addInput.spellcheck = false;
+
+        function commitExtra() {
+          var parsed = parseTickersInput(addInput.value);
+          if (parsed.length === 0) return;
+          parsed.forEach(function (sym) {
+            if (baseSymbols.indexOf(sym) >= 0) {
+              selState.selected[sym] = true;
+            } else if (selState.custom.indexOf(sym) === -1) {
+              selState.custom.push(sym);
+            }
+          });
+          addInput.value = "";
+          onChange();
+        }
+
+        addInput.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commitExtra();
+          }
+        });
+
+        var addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "btn btn-ghost btn-sm";
+        addBtn.textContent = "+ Add more";
+        addBtn.addEventListener("click", commitExtra);
+
+        addWrap.appendChild(addInput);
+        addWrap.appendChild(addBtn);
+        left.appendChild(addWrap);
+
+        var right = document.createElement("div");
+        right.className = "batch-toolbar-right";
+
+        var runBatchBtn = document.createElement("button");
+        runBatchBtn.type = "button";
+        runBatchBtn.className = "btn btn-primary btn-sm";
+        runBatchBtn.disabled = selectedList.length === 0 || state.running;
+        runBatchBtn.textContent =
+          selectedList.length > 0
+            ? "Deep-dive selected (" + selectedList.length + ") →"
+            : "Select companies to deep-dive";
+        runBatchBtn.addEventListener("click", function () {
+          openAnalyzeBatch(selectedList, true);
+        });
+        right.appendChild(runBatchBtn);
+
+        top.appendChild(left);
+        top.appendChild(right);
+        bar.appendChild(top);
+
+        // Custom added chips + always-visible sweet-spot guidance
+        var bottom = document.createElement("div");
+        bottom.style.display = "flex";
+        bottom.style.flexDirection = "column";
+        bottom.style.gap = "6px";
+
+        if (selState.custom.length > 0) {
+          var tray = document.createElement("div");
+          tray.className = "ticker-chip-tray";
+          var lbl = document.createElement("span");
+          lbl.className = "batch-hint";
+          lbl.textContent = "Added extra:";
+          tray.appendChild(lbl);
+          selState.custom.forEach(function (sym) {
+            var chip = document.createElement("span");
+            chip.className = "ticker-chip custom mono";
+            chip.appendChild(document.createTextNode(sym));
+            var rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "ticker-chip-remove";
+            rm.textContent = "×";
+            rm.title = "Remove " + sym;
+            rm.addEventListener("click", function () {
+              selState.custom = selState.custom.filter(function (x) { return x !== sym; });
+              onChange();
+            });
+            chip.appendChild(rm);
+            tray.appendChild(chip);
+          });
+          bottom.appendChild(tray);
+        }
+
+        var hint = document.createElement("span");
+        if (selectedList.length > 4) {
+          hint.className = "batch-hint warn";
+          hint.textContent =
+            selectedList.length + " selected (" + selectedList.join(", ") + ") — sweet spot is 2–3 companies per prompt (5+ risks shorter answers or JSON cutoff).";
+        } else if (selectedList.length === 4) {
+          hint.className = "batch-hint warn";
+          hint.textContent =
+            "4 selected (" + selectedList.join(", ") + ") — works well, though 2–3 companies per prompt is the sweet spot for maximum depth.";
+        } else if (selectedList.length > 1) {
+          hint.className = "batch-hint";
+          hint.textContent =
+            selectedList.length + " selected: " + selectedList.join(", ") + " · Right in the sweet spot (2–3 companies per prompt).";
+        } else if (selectedList.length === 1) {
+          hint.className = "batch-hint";
+          hint.textContent =
+            "1 selected: " + selectedList[0] + " · Tip: sweet spot for batch research is 2–3 companies per prompt.";
+        } else {
+          hint.className = "batch-hint";
+          hint.textContent =
+            "Select companies to research together — sweet spot is 2–3 companies per prompt for full depth.";
+        }
+        bottom.appendChild(hint);
+        bar.appendChild(bottom);
+
+        return bar;
+      }
+
+      function renderPassedCompanyCard(c, isSelected, onToggleSelect) {
         var card = document.createElement("div");
-        card.className = "company-card";
+        card.className = "company-card selectable" + (isSelected ? " selected" : "");
 
         var top = document.createElement("div");
         top.className = "cc-top";
 
         var left = document.createElement("div");
         left.className = "cc-sym-wrap";
+
+        var chk = document.createElement("span");
+        chk.className = "select-check" + (isSelected ? " checked" : "");
+        chk.textContent = "✓";
+        chk.setAttribute("role", "checkbox");
+        chk.setAttribute("aria-checked", isSelected ? "true" : "false");
+        left.appendChild(chk);
+
         var sym = document.createElement("span");
         sym.className = "cc-sym mono";
         sym.textContent = c.symbol;
@@ -4145,8 +4866,13 @@
         analyzeBtn.type = "button";
         analyzeBtn.className = "btn btn-ghost btn-sm";
         analyzeBtn.textContent = "Deep-dive →";
-        analyzeBtn.addEventListener("click", function () {
+        analyzeBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
           openAnalyzeFor(c.symbol, c.name);
+        });
+
+        card.addEventListener("click", function () {
+          if (onToggleSelect) onToggleSelect(c.symbol);
         });
 
         top.appendChild(left);
@@ -4220,6 +4946,29 @@
         card.appendChild(top);
         card.appendChild(sub);
         return card;
+      }
+
+      function renderPassedShowcase(passedCompanies, phase) {
+        showcaseBody.innerHTML = "";
+        var baseSyms = passedCompanies.map(function (c) { return c.symbol; });
+        var bar = buildBatchSelectionBar(scanPassedSel, baseSyms, function () {
+          renderPassedShowcase(passedCompanies, phase);
+        });
+        showcaseBody.appendChild(bar);
+
+        var grid = document.createElement("div");
+        grid.className = "company-cards";
+        passedCompanies.forEach(function (c) {
+          var isSel = Boolean(scanPassedSel.selected[c.symbol]);
+          grid.appendChild(
+            renderPassedCompanyCard(c, isSel, function (sym) {
+              if (scanPassedSel.selected[sym]) delete scanPassedSel.selected[sym];
+              else scanPassedSel.selected[sym] = true;
+              renderPassedShowcase(passedCompanies, phase);
+            })
+          );
+        });
+        showcaseBody.appendChild(grid);
       }
 
       function renderProgress(p) {
@@ -4375,18 +5124,12 @@
           if (passedCompanies.length > 0) {
             showcaseNote.textContent =
               p.phase === "running"
-                ? "Live matches — updating as companies pass"
-                : "Click deep-dive on any survivor to research it next";
-            var screenKey = "screen:" + passedCompanies.map(function (c) { return c.symbol; }).join(",");
+                ? "Live matches — select companies or click Deep-dive on any match"
+                : "Select companies to research together, or click Deep-dive on any survivor";
+            var screenKey = "screen:" + p.phase + ":" + passedCompanies.map(function (c) { return c.symbol; }).join(",");
             if (lastRenderedShowcaseKey !== screenKey) {
               lastRenderedShowcaseKey = screenKey;
-              showcaseBody.innerHTML = "";
-              var grid = document.createElement("div");
-              grid.className = "company-cards";
-              passedCompanies.forEach(function (c) {
-                grid.appendChild(renderPassedCompanyCard(c));
-              });
-              showcaseBody.appendChild(grid);
+              renderPassedShowcase(passedCompanies, p.phase);
             }
           } else if (p.phase === "running") {
             showcaseNote.textContent = "Watching for companies that pass every filter...";
@@ -4425,41 +5168,21 @@
           }
         }
 
-        // Skipped Tickers (No Yahoo Finance Data) Disclosure
+        // Skipped Tickers (No Data) Disclosure
         var skippedTickers = Array.isArray(p.skippedTickers) ? p.skippedTickers : [];
         lastSkippedTickers = skippedTickers;
         if (p.action === "screen" && skippedTickers.length > 0) {
           skippedPanel.classList.add("visible");
           skippedToggleLabel.textContent =
             skippedTickers.length +
-            (skippedTickers.length === 1 ? " ticker" : " tickers") +
-            " skipped (no data on Yahoo Finance) — click to inspect";
+            (skippedTickers.length === 1 ? " company" : " companies") +
+            " skipped (no data after fallback) — click to inspect";
           var skKey = skippedTickers.map(function (s) { return s.symbol; }).join(",");
           if (lastRenderedSkippedKey !== skKey) {
             lastRenderedSkippedKey = skKey;
             skippedGrid.innerHTML = "";
             skippedTickers.forEach(function (item) {
-              var chip = document.createElement("div");
-              chip.className = "skipped-chip";
-              var left = document.createElement("span");
-              left.className = "skipped-chip-left";
-              var sym = document.createElement("strong");
-              sym.className = "mono";
-              sym.textContent = item.symbol;
-              left.appendChild(sym);
-              if (item.region) {
-                var reg = document.createElement("span");
-                reg.className = "cc-region";
-                reg.textContent = item.region;
-                left.appendChild(reg);
-              }
-              var rsn = document.createElement("span");
-              rsn.className = "skipped-reason";
-              rsn.textContent = item.reason || "No data";
-              rsn.title = item.reason || "No data";
-              chip.appendChild(left);
-              chip.appendChild(rsn);
-              skippedGrid.appendChild(chip);
+              skippedGrid.appendChild(renderSkippedChipCard(item));
             });
           }
         } else {
@@ -4479,11 +5202,11 @@
 
         if (wasRunning && p.phase === "done") {
           showToast(p.headline);
-          if (
-            p.action === "screen" &&
-            (!state.settings || state.settings.notifications.soundOnScanComplete)
-          ) {
-            playCompletionChime();
+          if (p.action === "screen") {
+            loadLastScanSkipped();
+            if (!state.settings || state.settings.notifications.soundOnScanComplete) {
+              playCompletionChime();
+            }
           }
         } else if (wasRunning && p.phase === "cancelled") {
           showToast("Operation stopped", "info");
@@ -4581,19 +5304,26 @@
 
       deepDiveForm.addEventListener("submit", function (e) {
         e.preventDefault();
-        var ticker = deepDiveTicker.value.trim().toUpperCase();
-        if (!ticker) {
-          showToast("Enter a stock ticker first", "error");
+        var list = getEffectiveDeepDiveTickers();
+        if (list.length === 0) {
+          showToast("Enter one or more stock tickers first", "error");
           deepDiveTicker.focus();
           return;
         }
-        deepDiveTicker.value = ticker;
-        qaSymbol.value = ticker;
-        syncQuickAddHint();
+        if (list.length === 1) {
+          deepDiveTicker.value = list[0];
+          qaSymbol.value = list[0];
+          syncQuickAddHint();
+        } else {
+          ddBatchTickers = list.slice();
+          deepDiveTicker.value = "";
+          renderDeepDiveBatchTray();
+        }
         syncAnalyzeHandoff();
         startTask({
           action: "deep_dive",
-          ticker: ticker,
+          tickers: list,
+          ticker: list[0],
           saveFile: false
         });
       });
@@ -5195,6 +5925,7 @@
       var stage2ResultsHost = document.getElementById("stage2ResultsHost");
 
       function renderStage2Report(report) {
+        lastStage2ReportCache = report || null;
         stage2ResultsHost.innerHTML = "";
         if (!report) {
           stage2ClearBtn.style.display = "none";
@@ -5215,20 +5946,38 @@
         var meta = document.createElement("div");
         meta.className = "setting-hint";
         meta.style.marginBottom = "10px";
-        meta.textContent = passCount + " PASS · " + watchCount + " WATCH" + (report.date ? " · " + formatHumanDate(report.date) : "");
+        meta.textContent = passCount + " PASS · " + watchCount + " WATCH" + (report.date ? " · " + formatHumanDate(report.date) : "") + " · Select companies below to generate one combined deep-dive prompt";
         stage2ResultsHost.appendChild(meta);
+
+        var baseSyms = survivors.map(function (s) { return s.symbol; });
+        var batchBar = buildBatchSelectionBar(stage2Sel, baseSyms, function () {
+          renderStage2Report(lastStage2ReportCache);
+        });
+        stage2ResultsHost.appendChild(batchBar);
 
         var list = document.createElement("div");
         list.className = "stage2-list";
         survivors.forEach(function (item) {
+          var isSel = Boolean(stage2Sel.selected[item.symbol]);
           var card = document.createElement("div");
-          card.className = "stage2-card " + (item.verdict === "PASS" ? "verdict-pass" : "verdict-watch");
+          card.className =
+            "stage2-card selectable " +
+            (item.verdict === "PASS" ? "verdict-pass" : "verdict-watch") +
+            (isSel ? " selected" : "");
 
           var main = document.createElement("div");
           main.className = "stage2-main";
 
           var top = document.createElement("div");
           top.className = "stage2-top";
+
+          var chk = document.createElement("span");
+          chk.className = "select-check" + (isSel ? " checked" : "");
+          chk.textContent = "✓";
+          chk.setAttribute("role", "checkbox");
+          chk.setAttribute("aria-checked", isSel ? "true" : "false");
+          top.appendChild(chk);
+
           var pill = document.createElement("span");
           pill.className = "verdict-pill " + (item.verdict === "PASS" ? "pass" : "watch");
           pill.textContent = item.verdict;
@@ -5265,8 +6014,15 @@
           ddBtn.type = "button";
           ddBtn.className = "btn btn-primary btn-sm";
           ddBtn.textContent = "Deep-dive →";
-          ddBtn.addEventListener("click", function () {
+          ddBtn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
             openAnalyzeFor(item.symbol, item.name);
+          });
+
+          card.addEventListener("click", function () {
+            if (stage2Sel.selected[item.symbol]) delete stage2Sel.selected[item.symbol];
+            else stage2Sel.selected[item.symbol] = true;
+            renderStage2Report(lastStage2ReportCache);
           });
 
           card.appendChild(main);
@@ -5645,10 +6401,23 @@
           renderSavedReportsList(res.reports || []);
           ddPasteBox.classList.remove("open");
           ddTextarea.value = "";
-          if (res.summary) {
-            openReportViewer(res.summary);
+          var summaries = Array.isArray(res.summaries) ? res.summaries : (res.summary ? [res.summary] : []);
+          if (summaries.length > 1) {
+            lastBatchSavedIds = summaries.map(function (s) { return s.id; });
+            var syms = summaries.map(function (s) { return s.symbol; }).join(", ");
+            ddBatchSavedText.textContent =
+              "Saved " + summaries.length + " deep-dive reports (" + syms + ") to your research library below.";
+            ddBatchCompareBtn.textContent = "Compare these " + summaries.length + " stocks →";
+            ddBatchSavedBar.classList.add("visible");
+            showToast("Saved " + summaries.length + " deep-dive reports (" + syms + ")!");
+            savedReportsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+          } else {
+            ddBatchSavedBar.classList.remove("visible");
+            if (res.summary) {
+              openReportViewer(res.summary);
+            }
+            showToast("Saved & opened deep-dive report!");
           }
-          showToast("Saved & opened deep-dive report!");
         } catch (err) {
           showToast(err.message, "error");
         }
@@ -6228,6 +6997,7 @@
 
       // --- Init ---
       loadSettings();
+      loadLastScanSkipped();
       loadStage2();
       loadSavedReports();
       loadComparisons();

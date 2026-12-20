@@ -1,26 +1,38 @@
 import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
-const rawTicker = (process.argv[2] ?? "").trim().toUpperCase();
 const saveFile = process.argv.includes("--file");
+const rawArgs = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const tickers = [
+  ...new Set(
+    rawArgs
+      .flatMap((arg) => arg.split(/[,\s;]+/))
+      .map((t) => t.trim().toUpperCase())
+      .filter((t) => /^[A-Z0-9.=^/-]{1,20}$/.test(t))
+  ),
+];
 
-if (!rawTicker) {
-  console.error("Usage: node deep_dive.ts <TICKER> [--file]");
+if (tickers.length === 0) {
+  console.error("Usage: node deep_dive.ts <TICKER> [TICKER2 ...] [--file]");
   process.exit(1);
 }
 
+const isBatch = tickers.length > 1;
+const primaryTicker = tickers[0];
 const today = new Date().toISOString().slice(0, 10);
 
-const prompt = `Conduct an institutional-grade Pre-Investment Deep-Dive research analysis for **${rawTicker}** using verified, up-to-date market data as of ${today}.
-
-================================================================================
+const sharedRules = `================================================================================
 MANDATORY RESEARCH & CALCULATION RULES
 ================================================================================
-1. WORKFLOW ORDER (SYNTHESIZE SECTION 1 LAST):
+1. WORKFLOW ORDER (SYNTHESIZE SECTION 1 LAST${isBatch ? " FOR EACH COMPANY" : ""}):
    - Research and complete SECTIONS 2 THROUGH 9 FIRST with verified, current market data (exact exchange, trading currency, split-adjusted prices, and primary-filing dividend/split status).
    - Write a crisp 1–2 sentence "conclusion" for each of Sections 2–9.
    - ONLY AFTER Sections 2–9 are complete, synthesize Section 1 ("verdict") from the evidence without confirmation bias.
-   - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).
+   - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).${
+     isBatch
+       ? `\n   - Give EVERY company the exact same full institutional depth — NEVER abbreviate, summarize, skip fields, or write "similar to above" for later companies.`
+       : ""
+   }
 
 2. SECTION-BY-SECTION RULES:
    - Section 2 (Valuation, Peer Multiples & Action Zones):
@@ -46,23 +58,14 @@ MANDATORY RESEARCH & CALCULATION RULES
    - Section 8 (Earnings & Drawdowns):
      * Last 5 quarterly prints (newest first: quarter + date, post-earnings move %, primary trigger) and major historical drawdowns & recovery time.
    - Section 9 (Moat, Sentiment, Governance & External Risks):
-     * Moat sources (Brand, Switching Costs, Network, Cost/Scale), rivals, >10% concentration & bubble check; real user sentiment from Reddit/Trustpilot/App Store/G2 (Beloved / Mixed / Utility / Resented + praise & complaints); management candor, dropped disclosures, insider ownership % & TTM open-market buys vs sales; top institutional holders, Street Buy/Hold/Sell & 12M target, Short Interest % of float & Days to Cover; geopolitical/tariff/tax/regulatory risks.
+     * Moat sources (Brand, Switching Costs, Network, Cost/Scale), rivals, >10% concentration & bubble check; real user sentiment from Reddit/Trustpilot/App Store/G2 (Beloved / Mixed / Utility / Resented + praise & complaints); management candor, dropped disclosures, insider ownership % & TTM open-market buys vs sales; top institutional holders, Street Buy/Hold/Sell & 12M target, Short Interest % of float & Days to Cover; geopolitical/tariff/tax/regulatory risks.`;
 
-================================================================================
-OUTPUT FORMAT (STRICT — MY APP RENDERS THIS DIRECTLY INTO THE WORKSHEET)
-================================================================================
-Return ONLY a single valid JSON object inside one \`\`\`json code block.
-- Do NOT output HTML, CSS, or any prose before or after the JSON block.
-- Do NOT include citation brackets like [1] or placeholder tokens.
-- Use plain numbers (no "$" or "%") for: currentPrice, fairValueAnchor, discountPct, targetPrice, currentVsTargetPct.
-
-\`\`\`json
-{
+const singleReportSchema = `{
   "type": "stonks_deep_dive",
   "version": 2,
   "snapshot": {
     "company": "Full Company Name",
-    "symbol": "${rawTicker}",
+    "symbol": "${primaryTicker}",
     "exchange": "Exchange",
     "currency": "USD",
     "asOfDate": "${today}",
@@ -77,7 +80,7 @@ Return ONLY a single valid JSON object inside one \`\`\`json code block.
     "multiplesSummary": "P/E 0.0x · Fwd 0.0x · EV/EBIT 0.0x · P/FCF 0.0x"
   },
   "verdict": {
-    "choice": "Buy Now | Buy in Tranches (DCA) | Watchlist | Pass | B&M \"Too Hard\" Pile",
+    "choice": "Buy Now | Buy in Tranches (DCA) | Watchlist | Pass | B&M \\"Too Hard\\" Pile",
     "polarity": "buy | watch | wait",
     "regime": "Real Floor Is Forming | Confirmed Uptrend & Reclaim | Falling Knife | Wonderful Business, Overpriced | Value Trap / Peak-Cycle Risk | Too Hard Pile / Thesis Broken",
     "synthesis": "Decisive 2–4 sentence master conclusion synthesized from Sections 2–9.",
@@ -110,7 +113,7 @@ Return ONLY a single valid JSON object inside one \`\`\`json code block.
     "bmOwnerEarningsYield": "0.0% vs. 10Y Bond: 0.0%",
     "bmQualityPrice": "Wonderful @ Fair | Cigar Butt | Overpriced",
     "peers": [
-      { "name": "${rawTicker}", "isTarget": true, "ttmPe": "-", "fwdPe": "-", "evEbit": "-", "ps": "-", "pfcf": "-", "context": "Margins / ROIC & context" },
+      { "name": "${primaryTicker}", "isTarget": true, "ttmPe": "-", "fwdPe": "-", "evEbit": "-", "ps": "-", "pfcf": "-", "context": "Margins / ROIC & context" },
       { "name": "5-Year Historical Avg / Med", "isTarget": false, "ttmPe": "-", "fwdPe": "-", "evEbit": "-", "ps": "-", "pfcf": "-", "context": "Historical valuation context" },
       { "name": "Peer 1 (TICKER)", "isTarget": false, "ttmPe": "-", "fwdPe": "-", "evEbit": "-", "ps": "-", "pfcf": "-", "context": "Relative margin / ROIC" },
       { "name": "Peer 2 (TICKER)", "isTarget": false, "ttmPe": "-", "fwdPe": "-", "evEbit": "-", "ps": "-", "pfcf": "-", "context": "Relative margin / ROIC" }
@@ -207,7 +210,52 @@ Return ONLY a single valid JSON object inside one \`\`\`json code block.
     "regulatoryRisk": "Subsidies, contracts, tariffs, taxes, geopolitics & regulatory headwinds",
     "conclusion": "1–2 sentence moat, sentiment & position-sizing cap takeaway."
   }
+}`;
+
+const prompt = isBatch
+  ? `Conduct independent, institutional-grade Pre-Investment Deep-Dive research analyses for ALL ${tickers.length} companies below using verified, up-to-date market data as of ${today}:
+${tickers.map((t, idx) => `${idx + 1}. **${t}**`).join("\n")}
+
+${sharedRules}
+
+================================================================================
+OUTPUT FORMAT (STRICT — MY APP IMPORTS ALL ${tickers.length} REPORTS DIRECTLY)
+================================================================================
+Return ONLY a single valid JSON object inside one \`\`\`json code block containing ALL ${tickers.length} complete company reports in the "reports" array (in the order listed above: ${tickers.join(", ")}).
+- Do NOT output HTML, CSS, or any prose before or after the JSON block.
+- Do NOT include citation brackets like [1] or placeholder tokens.
+- Use plain numbers (no "$" or "%") for: currentPrice, fairValueAnchor, discountPct, targetPrice, currentVsTargetPct.
+- Every single element of "reports" MUST follow the exact full company schema below — zero omitted keys, zero abbreviations.
+
+\`\`\`json
+{
+  "type": "stonks_deep_dive_batch",
+  "version": 2,
+  "asOfDate": "${today}",
+  "reports": [
+${singleReportSchema
+  .split("\n")
+  .map((l) => "    " + l)
+  .join("\n")},
+    { "... repeat the EXACT same complete object structure for each remaining ticker: ${tickers.slice(1).join(", ")} ..." }
+  ]
 }
+\`\`\`
+`
+  : `Conduct an institutional-grade Pre-Investment Deep-Dive research analysis for **${primaryTicker}** using verified, up-to-date market data as of ${today}.
+
+${sharedRules}
+
+================================================================================
+OUTPUT FORMAT (STRICT — MY APP RENDERS THIS DIRECTLY INTO THE WORKSHEET)
+================================================================================
+Return ONLY a single valid JSON object inside one \`\`\`json code block.
+- Do NOT output HTML, CSS, or any prose before or after the JSON block.
+- Do NOT include citation brackets like [1] or placeholder tokens.
+- Use plain numbers (no "$" or "%") for: currentPrice, fairValueAnchor, discountPct, targetPrice, currentVsTargetPct.
+
+\`\`\`json
+${singleReportSchema}
 \`\`\`
 `;
 
@@ -221,11 +269,14 @@ execFileSync(
   { input: prompt, encoding: "utf-8" }
 );
 
+const label = isBatch ? `${tickers.length} stocks (${tickers.join(", ")})` : primaryTicker;
 if (saveFile) {
-  const outFile = `deep_dive_${rawTicker}.md`;
+  const outFile = isBatch
+    ? `deep_dive_batch_${tickers.slice(0, 4).join("_")}_${today}.md`
+    : `deep_dive_${primaryTicker}.md`;
   writeFileSync(outFile, prompt, "utf-8");
   console.log(`Done! Saved ${outFile} AND copied to your clipboard.`);
 } else {
-  console.log(`Done! Deep-dive research prompt for ${rawTicker} copied to your clipboard.`);
+  console.log(`Done! Deep-dive research prompt for ${label} copied to your clipboard.`);
 }
 console.log("Paste into Gemini, then paste Gemini's JSON response back into Stonks.");

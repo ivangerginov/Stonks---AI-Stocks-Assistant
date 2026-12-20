@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { resolve } from "node:path";
 import YahooFinance from "yahoo-finance2";
@@ -10,8 +10,12 @@ const ACWI_CSV_URL =
 const SP500_CSV_URL =
   "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv";
 const NIKKEI_WIKI_URL = "https://en.wikipedia.org/wiki/Nikkei_225";
+const SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json";
+const SEC_USER_AGENT = "StonksScreener/1.0 (local-research-tool)";
 const CHECKPOINT_FILE = resolve(import.meta.dirname, "scan_checkpoint.json");
 const SETTINGS_FILE = resolve(import.meta.dirname, "settings.json");
+const REPORTS_DIR = resolve(import.meta.dirname, "reports");
+const SKIPPED_REPORT_FILE = resolve(REPORTS_DIR, "latest_scan_skipped.json");
 
 const REQUEST_TIMEOUT_MS = 12_000;
 const COOLDOWN_STEPS_SEC = [20, 45, 90, 150];
@@ -67,10 +71,12 @@ type RegionCode = "US" | "CA" | "EU" | "JP" | "ASIA" | "AU" | "SA" | "EMEA";
 interface UniverseItem {
   symbol: string;
   region: RegionCode;
+  name?: string;
 }
 
 interface SkippedTicker {
   symbol: string;
+  name?: string;
   region: RegionCode;
   reason: string;
 }
@@ -91,7 +97,8 @@ interface ScanCheckpoint {
 
 function summarizeSkipReason(errMsg: string): string {
   const s = String(errMsg || "").trim();
-  if (/quote not found|not found|404/i.test(s)) return "Quote not found";
+  if (/no price or market cap/i.test(s)) return "No price or market cap";
+  if (/quote not found|not found|404/i.test(s)) return "Quote not found (Yahoo + symbol search)";
   if (/no fundamentals|fundamentals|timeseries/i.test(s)) return "No financial statements";
   if (/failed yahoo validation|schema/i.test(s)) return "Incomplete Yahoo data";
   if (/delisted|invalid/i.test(s)) return "Delisted or invalid symbol";
@@ -175,6 +182,8 @@ const stats: Record<string, number> = {
   passed: 0,
   ttmUsed: 0,
   fyFallback: 0,
+  secFallback: 0,
+  fallbackResolved: 0,
   dividendPayer: 0,
   currencyMismatch: 0,
   missingFields: 0,
@@ -454,23 +463,27 @@ function extractFromAnnual(
   };
 }
 
-async function fetchSp500Tickers(): Promise<string[]> {
+async function fetchSp500Tickers(): Promise<Array<{ symbol: string; name?: string }>> {
   try {
     const res = await fetch(SP500_CSV_URL, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; LocalScreener/1.0)" },
     });
     if (!res.ok) return [];
     const csv = await res.text();
-    return [
-      ...new Set(
-        csv
-          .split(/\r?\n/)
-          .slice(1)
-          .map((line) => line.split(",")[0]?.trim().replace(/^"|"$/g, ""))
-          .filter((t): t is string => Boolean(t))
-          .map((t) => t.replace(/\./g, "-").toUpperCase())
-      ),
-    ];
+    const seen = new Set<string>();
+    const out: Array<{ symbol: string; name?: string }> = [];
+    for (const line of csv.split(/\r?\n/).slice(1)) {
+      if (!line.trim()) continue;
+      const cols = parseCsvLine(line);
+      const raw = cols[0]?.trim().replace(/^"|"$/g, "");
+      if (!raw) continue;
+      const sym = raw.replace(/\./g, "-").toUpperCase();
+      if (seen.has(sym)) continue;
+      seen.add(sym);
+      const name = cols[1]?.trim().replace(/^"|"$/g, "") || undefined;
+      out.push({ symbol: sym, name });
+    }
+    return out;
   } catch {
     return [];
   }
@@ -669,7 +682,8 @@ async function fetchWorldEtfTickers(): Promise<UniverseItem[]> {
       const symbol = mapAcwiToYahooSymbol(cols[0] ?? "", cols[10] ?? "");
       if (!symbol || seen.has(symbol)) continue;
       seen.add(symbol);
-      items.push({ symbol, region: locationToRegion(cols[9] ?? "") });
+      const name = (cols[1] ?? "").trim() || undefined;
+      items.push({ symbol, region: locationToRegion(cols[9] ?? ""), name });
     }
 
     return items;
@@ -689,16 +703,16 @@ async function buildGlobalUniverse(regionFilter: string): Promise<UniverseItem[]
 
   const universe: UniverseItem[] = [];
   const seen = new Set<string>();
-  const add = (symbol: string, region: RegionCode) => {
+  const add = (symbol: string, region: RegionCode, name?: string) => {
     if (!seen.has(symbol)) {
       seen.add(symbol);
-      universe.push({ symbol, region });
+      universe.push(name ? { symbol, region, name } : { symbol, region });
     }
   };
 
   if (regionFilter === "all" || regionFilter === "world" || regionFilter === "us") {
     const us = await fetchSp500Tickers();
-    for (const symbol of us) add(symbol, "US");
+    for (const item of us) add(item.symbol, "US", item.name);
   }
   if (regionFilter === "all" || regionFilter === "world" || regionFilter === "eu") {
     for (const symbol of EUROPE_TICKERS) add(symbol, "EU");
@@ -717,17 +731,382 @@ async function buildGlobalUniverse(regionFilter: string): Promise<UniverseItem[]
   return universe;
 }
 
+// ============================================================================
+// FALLBACK TIER 2: Yahoo Finance Symbol Auto-Resolver (for exchange-suffix mismatches)
+// ============================================================================
+function cleanCompanyNameForSearch(name: string): string {
+  return name
+    .replace(/\b(PAR|ORD|REG|SHS|ADR|REIT|NV|N\.V\.|SA|S\.A\.|AG|SE|PLC|INC|CORP|CORPORATION|LTD|LIMITED|CO|AB|ASA|SPA|S\.P\.A\.|BHD|TBK|PJSC|OYJ|NVDR|K\.K\.|HOLDING|HOLDINGS|GROUP|CLASS\s+[A-Z]|CL\s+[A-Z]|SERIES\s+[A-Z]|SER\s+[A-Z]|NON-VOTING|VOTING|PREF|PREFERRED)\b/gi, " ")
+    .replace(/[^A-Za-z0-9&'\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function buildTickerVariants(symbol: string): string[] {
+  const variants: string[] = [];
+  const dotIdx = symbol.lastIndexOf(".");
+  const base = dotIdx >= 0 ? symbol.slice(0, dotIdx) : symbol;
+  const suffix = dotIdx >= 0 ? symbol.slice(dotIdx) : "";
+
+  // e.g. NOVOB.CO -> NOVO-B.CO, ATCOA.ST -> ATCO-A.ST, HEIAB.ST -> HEIA-B.ST
+  const classMatch = base.match(/^([A-Z]{2,6})([AB])$/);
+  if (classMatch && suffix) {
+    variants.push(`${classMatch[1]}-${classMatch[2]}${suffix}`);
+  }
+  // e.g. BRK.B -> BRK-B or BRK-B.TO -> BRK.B.TO
+  if (base.includes("-")) {
+    variants.push(`${base.replace(/-/g, ".")}${suffix}`);
+  } else if (base.includes(".")) {
+    variants.push(`${base.replace(/\./g, "-")}${suffix}`);
+  }
+  // Trailing dot/character cleanup for UK/CA tickers
+  if (suffix === ".L" && base.endsWith(".")) {
+    variants.push(`${base.slice(0, -1)}.L`);
+  }
+  return variants.filter((v) => v && v !== symbol);
+}
+
+async function resolveYahooSymbolFallback(
+  symbol: string,
+  region: RegionCode,
+  companyName?: string
+): Promise<string | null> {
+  const dotIdx = symbol.lastIndexOf(".");
+  const expectedSuffix = dotIdx >= 0 ? symbol.slice(dotIdx).toUpperCase() : "";
+
+  // 1. Try deterministic symbol format variations first (fast)
+  for (const variant of buildTickerVariants(symbol)) {
+    try {
+      const probe = (await yahooFinance.quoteSummary(
+        variant,
+        { modules: ["price"] },
+        { validateResult: false }
+      )) as any;
+      if (probe?.price?.regularMarketPrice > 0) {
+        return variant;
+      }
+    } catch {
+      // try next
+    }
+  }
+
+  // 2. Search Yahoo Finance by cleaned company name
+  if (!companyName) return null;
+  const cleaned = cleanCompanyNameForSearch(companyName);
+  const queries = [cleaned];
+  const words = cleaned.split(" ").filter(Boolean);
+  if (words.length > 2) {
+    queries.push(words.slice(0, 2).join(" "));
+  }
+
+  for (const q of queries) {
+    if (q.length < 3) continue;
+    try {
+      const searchRes = (await yahooFinance.search(q, {
+        quotesCount: 6,
+        newsCount: 0,
+      })) as any;
+      const equities = (Array.isArray(searchRes?.quotes) ? searchRes.quotes : []).filter(
+        (item: any) =>
+          item &&
+          typeof item.symbol === "string" &&
+          item.symbol.toUpperCase() !== symbol.toUpperCase() &&
+          (item.quoteType === "EQUITY" || !item.quoteType)
+      );
+      if (equities.length === 0) continue;
+
+      // Prefer exact same exchange suffix if original had one
+      if (expectedSuffix) {
+        const sameExchange = equities.find((e: any) =>
+          String(e.symbol).toUpperCase().endsWith(expectedSuffix)
+        );
+        if (sameExchange) return String(sameExchange.symbol).toUpperCase();
+      } else if (region === "US") {
+        const usMatch = equities.find((e: any) => !String(e.symbol).includes("."));
+        if (usMatch) return String(usMatch.symbol).toUpperCase();
+      }
+      // Fallback: accept top equity result only if it's not an OTC pink sheet when we expect a major exchange
+      const nonOtc = equities.find((e: any) => {
+        const ex = String(e.exchange || "").toUpperCase();
+        return ex !== "PNK" && ex !== "OQX" && ex !== "OBB";
+      });
+      if (nonOtc) return String(nonOtc.symbol).toUpperCase();
+    } catch {
+      // ignore search failure
+    }
+  }
+  return null;
+}
+
+// ============================================================================
+// FALLBACK TIER 3: Secondary Website — Official SEC EDGAR XBRL Company Facts (US)
+// ============================================================================
+let secTickerMapPromise: Promise<Map<string, string>> | null = null;
+
+async function getSecTickerMap(): Promise<Map<string, string>> {
+  if (!secTickerMapPromise) {
+    secTickerMapPromise = (async () => {
+      const map = new Map<string, string>();
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10_000);
+        const res = await fetch(SEC_TICKERS_URL, {
+          signal: controller.signal,
+          headers: { "User-Agent": SEC_USER_AGENT },
+        });
+        clearTimeout(timer);
+        if (!res.ok) return map;
+        const data = (await res.json()) as Record<
+          string,
+          { cik_str?: number | string; ticker?: string }
+        >;
+        for (const entry of Object.values(data)) {
+          if (!entry?.ticker || entry.cik_str === undefined) continue;
+          const cik = String(entry.cik_str).padStart(10, "0");
+          const t = String(entry.ticker).trim().toUpperCase();
+          map.set(t, cik);
+          if (t.includes("-")) map.set(t.replace(/-/g, "."), cik);
+          if (t.includes(".")) map.set(t.replace(/\./g, "-"), cik);
+        }
+      } catch {
+        // SEC unavailable
+      }
+      return map;
+    })();
+  }
+  return secTickerMapPromise;
+}
+
+interface SecFactPoint {
+  val: number;
+  end: string;
+  start?: string;
+  form?: string;
+  fy?: number;
+  fp?: string;
+  filed?: string;
+}
+
+function extractSecAnnualSeries(
+  nsObj: Record<string, any> | undefined,
+  concepts: string[],
+  unitKeys: string[],
+  isFlow: boolean
+): Array<{ end: string; val: number }> {
+  if (!nsObj) return [];
+  for (const concept of concepts) {
+    const units = nsObj[concept]?.units;
+    if (!units) continue;
+    let rawPoints: SecFactPoint[] | null = null;
+    for (const uk of unitKeys) {
+      if (Array.isArray(units[uk]) && units[uk].length > 0) {
+        rawPoints = units[uk];
+        break;
+      }
+    }
+    if (!rawPoints) continue;
+
+    // Keep 10-K annual entries (for flow items, verify duration ~300-400 days so Q4 standalone isn't picked)
+    const byEnd = new Map<string, { end: string; val: number; filed: string }>();
+    for (const pt of rawPoints) {
+      if (typeof pt.val !== "number" || !Number.isFinite(pt.val) || !pt.end) continue;
+      const form = String(pt.form || "").toUpperCase();
+      if (form !== "10-K" && form !== "10-K/A" && form !== "20-F") continue;
+      if (isFlow) {
+        if (!pt.start) continue;
+        const days = (new Date(pt.end).getTime() - new Date(pt.start).getTime()) / 86_400_000;
+        if (days < 300 || days > 400) continue;
+      }
+      const existing = byEnd.get(pt.end);
+      const filed = String(pt.filed || "");
+      if (!existing || filed >= existing.filed) {
+        byEnd.set(pt.end, { end: pt.end, val: pt.val, filed });
+      }
+    }
+
+    const sorted = [...byEnd.values()].sort((a, b) => b.end.localeCompare(a.end));
+    if (sorted.length > 0) {
+      return sorted.map((x) => ({ end: x.end, val: x.val }));
+    }
+  }
+  return [];
+}
+
+async function fetchSecEdgarFinancials(
+  symbol: string,
+  summaryRevGrowthPct: number | null
+): Promise<ExtractedFinancials | null> {
+  try {
+    const tickerMap = await getSecTickerMap();
+    const cik =
+      tickerMap.get(symbol.toUpperCase()) ??
+      tickerMap.get(symbol.toUpperCase().replace(/\./g, "-"));
+    if (!cik) return null;
+
+    await sleep(120); // polite SEC rate limit (<10 req/s)
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const res = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
+      signal: controller.signal,
+      headers: { "User-Agent": SEC_USER_AGENT },
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as { facts?: Record<string, Record<string, any>> };
+    const gaap = data?.facts?.["us-gaap"];
+    const dei = data?.facts?.["dei"];
+    if (!gaap) return null;
+
+    const revSeries = extractSecAnnualSeries(
+      gaap,
+      [
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "Revenues",
+        "SalesRevenueNet",
+        "SalesRevenueGoodsNet",
+        "RevenueFromContractWithCustomerIncludingAssessedTax",
+      ],
+      ["USD"],
+      true
+    );
+    const opIncSeries = extractSecAnnualSeries(gaap, ["OperatingIncomeLoss"], ["USD"], true);
+    const ocfSeries = extractSecAnnualSeries(
+      gaap,
+      ["NetCashProvidedByUsedInOperatingActivities"],
+      ["USD"],
+      true
+    );
+    const capexSeries = extractSecAnnualSeries(
+      gaap,
+      [
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PaymentsToAcquireProductiveAssets",
+      ],
+      ["USD"],
+      true
+    );
+    const sbcSeries = extractSecAnnualSeries(
+      gaap,
+      ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
+      ["USD"],
+      true
+    );
+    const equitySeries = extractSecAnnualSeries(
+      gaap,
+      [
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+      ],
+      ["USD"],
+      false
+    );
+    const debtSeries = extractSecAnnualSeries(
+      gaap,
+      [
+        "LongTermDebtAndCapitalLeaseObligations",
+        "LongTermDebt",
+        "LongTermDebtNoncurrent",
+      ],
+      ["USD"],
+      false
+    );
+    const cashSeries = extractSecAnnualSeries(
+      gaap,
+      [
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashCashEquivalentsAndShortTermInvestments",
+      ],
+      ["USD"],
+      false
+    );
+    let sharesSeries = extractSecAnnualSeries(
+      gaap,
+      [
+        "WeightedAverageNumberOfDilutedSharesOutstanding",
+        "WeightedAverageNumberOfSharesOutstandingBasic",
+      ],
+      ["shares"],
+      true
+    );
+    if (sharesSeries.length < 2) {
+      sharesSeries = extractSecAnnualSeries(
+        dei,
+        ["EntityCommonStockSharesOutstanding"],
+        ["shares"],
+        false
+      );
+    }
+
+    const opInc = opIncSeries[0]?.val ?? null;
+    const ocf = ocfSeries[0]?.val ?? null;
+    const equity = equitySeries[0]?.val ?? null;
+    const shares = sharesSeries[0]?.val ?? null;
+    const prevShares = sharesSeries[1]?.val ?? null;
+
+    if (
+      opInc === null ||
+      ocf === null ||
+      ocf <= 0 ||
+      equity === null ||
+      !shares ||
+      !prevShares
+    ) {
+      return null;
+    }
+
+    let revGrowthPct: number | null = null;
+    if (revSeries.length >= 2 && revSeries[1].val > 0) {
+      revGrowthPct = ((revSeries[0].val - revSeries[1].val) / revSeries[1].val) * 100;
+    } else if (summaryRevGrowthPct !== null) {
+      revGrowthPct = summaryRevGrowthPct;
+    }
+    if (revGrowthPct === null) return null;
+
+    return {
+      periodLabel: "FY",
+      asOf: ocfSeries[0]?.end || opIncSeries[0]?.end || new Date().toISOString().slice(0, 10),
+      revGrowthPct,
+      opInc,
+      ocf,
+      capex: Math.abs(capexSeries[0]?.val ?? 0),
+      sbc: Math.max(0, sbcSeries[0]?.val ?? 0),
+      shares,
+      prevShares,
+      equity,
+      debt: Math.max(0, debtSeries[0]?.val ?? 0),
+      cash: Math.max(0, cashSeries[0]?.val ?? 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function evaluateCompany(
   symbol: string,
   region: RegionCode,
-  includeDividends: boolean
+  includeDividends: boolean,
+  companyName?: string,
+  allowSymbolFallback = true
 ): Promise<RankedStock | null> {
   // Step 1: Fast quote + optional strict $0 dividend check
-  const summary = (await yahooFinance.quoteSummary(
-    symbol,
-    { modules: ["price", "summaryDetail", "financialData"] },
-    { validateResult: false }
-  )) as any;
+  let summary: any;
+  try {
+    summary = (await yahooFinance.quoteSummary(
+      symbol,
+      { modules: ["price", "summaryDetail", "financialData"] },
+      { validateResult: false }
+    )) as any;
+  } catch (err) {
+    if (allowSymbolFallback && !isThrottleOrNetworkError(err)) {
+      const resolved = await resolveYahooSymbolFallback(symbol, region, companyName);
+      if (resolved) {
+        stats.fallbackResolved++;
+        return evaluateCompany(resolved, region, includeDividends, companyName, false);
+      }
+    }
+    throw err;
+  }
 
   const divRate =
     summary?.summaryDetail?.dividendRate ??
@@ -747,7 +1126,7 @@ async function evaluateCompany(
     summary?.financialData?.financialCurrency ?? priceCurrency
   );
   const price = rawPriceCurr === "GBp" && rawPrice ? rawPrice / 100 : rawPrice;
-  const name = summary?.price?.shortName || summary?.price?.longName || symbol;
+  const name = summary?.price?.shortName || summary?.price?.longName || companyName || symbol;
   const rawRevGrowth = summary?.financialData?.revenueGrowth;
   const summaryRevGrowthPct =
     typeof rawRevGrowth === "number" && Number.isFinite(rawRevGrowth)
@@ -755,15 +1134,21 @@ async function evaluateCompany(
       : null;
 
   if (!price || price <= 0 || !marketCap || marketCap <= 0) {
-    stats.missingFields++;
-    return null;
+    if (allowSymbolFallback) {
+      const resolved = await resolveYahooSymbolFallback(symbol, region, companyName);
+      if (resolved) {
+        stats.fallbackResolved++;
+        return evaluateCompany(resolved, region, includeDividends, companyName, false);
+      }
+    }
+    throw new Error("No price or market cap");
   }
   if (finCurrency !== priceCurrency) {
     stats.currencyMismatch++;
     return null;
   }
 
-  // Step 2: Try TTM (last 4 quarters) first; fall back to Annual if quarterly data is incomplete
+  // Step 2: Try TTM (last 4 quarters) first; fall back to Annual, then SEC EDGAR (US)
   const threeYearsAgo = new Date();
   threeYearsAgo.setFullYear(threeYearsAgo.getFullYear() - 3);
   const period1Q = threeYearsAgo.toISOString().slice(0, 10);
@@ -780,15 +1165,25 @@ async function evaluateCompany(
   if (fin) {
     stats.ttmUsed++;
   } else {
-    const fourYearsAgo = new Date();
-    fourYearsAgo.setFullYear(fourYearsAgo.getFullYear() - 4);
-    const aSeries = await fetchSeriesWithFinancials(
-      symbol,
-      fourYearsAgo.toISOString().slice(0, 10),
-      "annual"
-    );
-    fin = extractFromAnnual(aSeries, summaryRevGrowthPct);
-    if (fin) stats.fyFallback++;
+    try {
+      const fourYearsAgo = new Date();
+      fourYearsAgo.setFullYear(fourYearsAgo.getFullYear() - 4);
+      const aSeries = await fetchSeriesWithFinancials(
+        symbol,
+        fourYearsAgo.toISOString().slice(0, 10),
+        "annual"
+      );
+      fin = extractFromAnnual(aSeries, summaryRevGrowthPct);
+      if (fin) stats.fyFallback++;
+    } catch (annErr) {
+      if (isThrottleOrNetworkError(annErr)) throw annErr;
+      // Fall through to SEC EDGAR secondary source below
+    }
+  }
+
+  if (!fin && (region === "US" || !symbol.includes("."))) {
+    fin = await fetchSecEdgarFinancials(symbol, summaryRevGrowthPct);
+    if (fin) stats.secFallback++;
   }
 
   if (!fin) {
@@ -941,6 +1336,42 @@ function clearCheckpoint(): void {
   }
 }
 
+function regionDisplayLabel(region: string): string {
+  const r = region.toLowerCase();
+  if (r === "us") return "US";
+  if (r === "eu") return "Europe";
+  if (r === "asia") return "Asia";
+  if (r === "jp") return "Japan";
+  if (r === "sa" || r === "latam") return "South America";
+  return "World ETF";
+}
+
+function saveSkippedReport(payload: {
+  date: string;
+  scannedAt: string;
+  region: string;
+  regionLabel: string;
+  totalScanned: number;
+  passedCount: number;
+  fallbackResolvedCount: number;
+  secFallbackCount: number;
+  skipped: SkippedTicker[];
+}): void {
+  try {
+    if (!existsSync(REPORTS_DIR)) {
+      mkdirSync(REPORTS_DIR, { recursive: true });
+    }
+    writeFileSync(SKIPPED_REPORT_FILE, JSON.stringify(payload, null, 2) + "\n", "utf-8");
+  } catch {
+    // ignore disk save failure
+  }
+}
+
+function formatSkippedLine(sk: SkippedTicker): string {
+  const namePart = sk.name ? ` (${sk.name.replace(/[|()]/g, " ").trim()})` : "";
+  return `Skipped: ${sk.symbol} [${sk.region}]${namePart} | ${sk.reason}`;
+}
+
 async function main() {
   const modeArg =
     process.argv.find((a) => a.startsWith("--mode="))?.split("=")[1] ?? "file";
@@ -981,7 +1412,7 @@ async function main() {
       console.error(formatRankedRow(prev));
     }
     for (const sk of skippedTickers) {
-      console.error(`Skipped: ${sk.symbol} [${sk.region}] | ${sk.reason}`);
+      console.error(formatSkippedLine(sk));
     }
     console.error(
       `Progress: ${startIndex}/${universe.length} (${passed.length} passed, ${stats.errors} errors)`
@@ -1028,13 +1459,13 @@ async function main() {
 
   for (let i = startIndex; i < universe.length; i++) {
     currentIdx = i;
-    const { symbol, region } = universe[i];
+    const { symbol, region, name: itemName } = universe[i];
 
     await sleep(delayMs);
 
     try {
       const result = await withTimeout(
-        evaluateCompany(symbol, region, includeDividends),
+        evaluateCompany(symbol, region, includeDividends, itemName),
         REQUEST_TIMEOUT_MS,
         symbol
       );
@@ -1082,8 +1513,11 @@ async function main() {
 
       stats.errors++;
       const reason = summarizeSkipReason(errMsg);
-      skippedTickers.push({ symbol, region, reason });
-      console.error(`Skipped: ${symbol} [${region}] | ${reason}`);
+      const skEntry: SkippedTicker = itemName
+        ? { symbol, name: itemName, region, reason }
+        : { symbol, region, reason };
+      skippedTickers.push(skEntry);
+      console.error(formatSkippedLine(skEntry));
       if (!firstErrorSample) {
         firstErrorSample = `${symbol}: ${errMsg}`;
       }
@@ -1100,9 +1534,21 @@ async function main() {
 
   clearCheckpoint();
 
+  saveSkippedReport({
+    date: today,
+    scannedAt: new Date().toISOString(),
+    region: regionArg.toLowerCase(),
+    regionLabel: regionDisplayLabel(regionArg),
+    totalScanned: universe.length,
+    passedCount: passed.length,
+    fallbackResolvedCount: stats.fallbackResolved,
+    secFallbackCount: stats.secFallback,
+    skipped: skippedTickers,
+  });
+
   console.error("\n--- Scan Breakdown ---");
   console.error(
-    `Passed: ${stats.passed} (TTM: ${stats.ttmUsed}, FY fallback: ${stats.fyFallback}) | Dividends: ${stats.dividendPayer} | Failed thresholds: ${stats.failedThresholds} | Missing fields: ${stats.missingFields} | Neg OE: ${stats.negOwnerEarnings} | Currency mismatch: ${stats.currencyMismatch} | Errors: ${stats.errors}`
+    `Passed: ${stats.passed} (TTM: ${stats.ttmUsed}, FY fallback: ${stats.fyFallback}, SEC EDGAR fallback: ${stats.secFallback}, Symbol auto-resolved: ${stats.fallbackResolved}) | Dividends: ${stats.dividendPayer} | Failed thresholds: ${stats.failedThresholds} | Missing fields: ${stats.missingFields} | Neg OE: ${stats.negOwnerEarnings} | Currency mismatch: ${stats.currencyMismatch} | Skipped: ${stats.errors}`
   );
   if (firstErrorSample) {
     console.error(`First error sample -> ${firstErrorSample}`);

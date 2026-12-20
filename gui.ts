@@ -32,6 +32,7 @@ const SETTINGS_FILE = resolve(ROOT_DIR, "settings.json");
 const ICON_FILE = resolve(ROOT_DIR, "stonks.ico");
 const REPORTS_DIR = resolve(ROOT_DIR, "reports");
 const STAGE2_FILE = resolve(REPORTS_DIR, "latest_stage2.json");
+const SKIPPED_REPORT_FILE = resolve(REPORTS_DIR, "latest_scan_skipped.json");
 const TEMPLATE_V13_FILE = resolve(ROOT_DIR, "Template v13.html");
 
 const SCRIPTS = {
@@ -99,6 +100,7 @@ interface CheckpointSummary {
 
 interface SkippedTickerItem {
   symbol: string;
+  name?: string;
   region: string;
   reason: string;
 }
@@ -132,6 +134,7 @@ interface ActiveJob {
     includeDividends?: boolean;
     resume?: boolean;
     ticker?: string;
+    tickers?: string[];
     saveFile?: boolean;
     totalAlerts?: number;
   };
@@ -690,14 +693,17 @@ function handleJobLine(
       return;
     }
 
-    // Track individual tickers skipped due to missing/unmapped Yahoo Finance data
-    const skippedMatch = trimmed.match(/^Skipped:\s*([^\s[]+)\s+\[([^\]]+)\]\s*\|\s*(.+)$/i);
+    // Track individual tickers skipped due to missing/unmapped data
+    const skippedMatch = trimmed.match(
+      /^Skipped:\s*([^\s[]+)\s+\[([^\]]+)\](?:\s+\(([^)]+)\))?\s*\|\s*(.+)$/i
+    );
     if (skippedMatch) {
       const sym = skippedMatch[1].trim();
       const reg = skippedMatch[2].trim();
-      const reason = skippedMatch[3].trim();
+      const name = skippedMatch[3]?.trim() || undefined;
+      const reason = skippedMatch[4].trim();
       if (!job.skippedTickers.some((s) => s.symbol === sym)) {
-        job.skippedTickers.push({ symbol: sym, region: reg, reason });
+        job.skippedTickers.push(name ? { symbol: sym, name, region: reg, reason } : { symbol: sym, region: reg, reason });
         job.scanErrors = Math.max(job.scanErrors, job.skippedTickers.length);
       }
       return;
@@ -995,10 +1001,25 @@ function captureResultAfterSuccess(job: ActiveJob): {
   }
 
   if (job.action === "deep_dive") {
-    const ticker = job.meta.ticker ?? "";
+    const tickers =
+      Array.isArray(job.meta.tickers) && job.meta.tickers.length > 0
+        ? job.meta.tickers
+        : job.meta.ticker
+        ? [job.meta.ticker]
+        : [];
+    const isBatch = tickers.length > 1;
+    const tickerLabel = isBatch
+      ? `${tickers.length} stocks (${tickers.join(", ")})`
+      : tickers[0] ?? "";
+    const tickerShort = isBatch
+      ? tickers.length <= 3
+        ? tickers.join(", ")
+        : `${tickers.slice(0, 3).join(", ")} +${tickers.length - 3}`
+      : tickers[0] ?? "";
+
     let text = "";
-    const outFile = resolve(ROOT_DIR, `deep_dive_${ticker}.md`);
-    if (job.meta.saveFile && existsSync(outFile)) {
+    const outFile = !isBatch && tickers[0] ? resolve(ROOT_DIR, `deep_dive_${tickers[0]}.md`) : "";
+    if (job.meta.saveFile && outFile && existsSync(outFile)) {
       text = readFileSync(outFile, "utf-8");
     } else {
       text = readClipboardUtf8();
@@ -1006,21 +1027,20 @@ function captureResultAfterSuccess(job: ActiveJob): {
 
     return {
       text,
-      buttonLabel: "Copy research prompt",
-      meta: job.meta.saveFile
-        ? `${ticker} · Copied + saved .md`
-        : `${ticker} · Ready to paste into Gemini`,
+      buttonLabel: isBatch ? `Copy ${tickers.length}-stock research prompt` : "Copy research prompt",
+      meta: `${tickerLabel} · Ready to paste into Gemini`,
       passedCompanies: [],
       passedCount: 0,
       checkedAlerts: [],
-      headline: `Research prompt ready for ${ticker}`,
-      detail: job.meta.saveFile
-        ? `Copied to your clipboard and saved as deep_dive_${ticker}.md. Paste into Gemini to run the full analysis.`
+      headline: isBatch
+        ? `Batch research prompt ready for ${tickers.length} stocks`
+        : `Research prompt ready for ${tickerLabel}`,
+      detail: isBatch
+        ? `Copied to your clipboard for ${tickers.join(", ")}. Paste into Gemini, then paste its JSON response back below to save all ${tickers.length} reports at once.`
         : `Copied to your clipboard. Open Gemini and press Ctrl+V to run the full company analysis.`,
       metrics: [
-        { label: "Ticker", value: ticker, tone: "gold" },
-        { label: "Worksheet", value: "Full deep-dive" },
-        { label: "Saved .md", value: job.meta.saveFile ? "Yes" : "No" },
+        { label: isBatch ? "Tickers" : "Ticker", value: tickerShort || "—", tone: "gold" },
+        { label: "Mode", value: isBatch ? `Batch (${tickers.length} stocks)` : "Full deep-dive" },
         { label: "Clipboard", value: "Ready", tone: "good" },
       ],
     };
@@ -1136,10 +1156,22 @@ function startScriptJob(
       ],
     });
   } else if (action === "deep_dive") {
+    const tickers =
+      Array.isArray(meta.tickers) && meta.tickers.length > 0
+        ? meta.tickers
+        : meta.ticker
+        ? [meta.ticker]
+        : [];
+    const isBatch = tickers.length > 1;
+    const tickerDisplay = isBatch
+      ? `${tickers.length} stocks (${tickers.slice(0, 3).join(", ")}${tickers.length > 3 ? ` +${tickers.length - 3}` : ""})`
+      : tickers[0] ?? "—";
     updateProgress({
       phase: "running",
       action,
-      headline: `Building research prompt for ${meta.ticker}...`,
+      headline: isBatch
+        ? `Building batch research prompt for ${tickers.length} stocks...`
+        : `Building research prompt for ${tickers[0] ?? ""}...`,
       detail: "Assembling the full institutional analysis prompt and copying it to your clipboard...",
       percent: null,
       startedAt,
@@ -1150,8 +1182,8 @@ function startScriptJob(
       skippedTickers: [],
       checkedAlerts: [],
       metrics: [
-        { label: "Ticker", value: meta.ticker ?? "—", tone: "gold" },
-        { label: "Worksheet", value: "Full deep-dive" },
+        { label: isBatch ? "Tickers" : "Ticker", value: tickerDisplay, tone: "gold" },
+        { label: "Mode", value: isBatch ? `Batch (${tickers.length} stocks)` : "Full deep-dive" },
         { label: "Clipboard", value: "Preparing..." },
       ],
     });
@@ -1385,6 +1417,143 @@ function extractJsonObjectFromAiText(rawText: string): Record<string, unknown> {
   throw new Error(
     "Could not find valid JSON in the pasted text. Make sure you copied the full JSON block from Gemini."
   );
+}
+
+function extractJsonValueFromAiText(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error("Input is empty — paste the AI's JSON response first.");
+  }
+
+  const candidates: string[] = [];
+  const fenceMatches = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  for (const m of fenceMatches) {
+    if (m[1]?.trim()) candidates.push(m[1].trim());
+  }
+  candidates.push(trimmed);
+
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  const firstBracket = trimmed.indexOf("[");
+  const lastBracket = trimmed.lastIndexOf("]");
+  if (firstBracket >= 0 && lastBracket > firstBracket && (firstBrace < 0 || firstBracket < firstBrace)) {
+    candidates.push(trimmed.slice(firstBracket, lastBracket + 1));
+  }
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const cand of candidates) {
+    try {
+      const parsed = JSON.parse(cand) as unknown;
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {
+      try {
+        const cleaned = cand.replace(/,\s*([}\]])/g, "$1");
+        const parsed = JSON.parse(cleaned) as unknown;
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  throw new Error(
+    "Could not find valid JSON in the pasted text. Make sure you copied the full JSON block from Gemini."
+  );
+}
+
+function extractDeepDiveObjectsFromAiText(rawText: string): Array<Record<string, unknown>> {
+  const val = extractJsonValueFromAiText(rawText);
+  const isValidReport = (obj: unknown): obj is Record<string, unknown> =>
+    Boolean(
+      obj &&
+        typeof obj === "object" &&
+        !Array.isArray(obj) &&
+        (obj as Record<string, unknown>).snapshot &&
+        typeof (obj as Record<string, unknown>).snapshot === "object" &&
+        (obj as Record<string, unknown>).verdict
+    );
+
+  if (Array.isArray(val)) {
+    return val.filter(isValidReport);
+  }
+  if (val && typeof val === "object") {
+    const rec = val as Record<string, unknown>;
+    if (Array.isArray(rec.reports)) {
+      return rec.reports.filter(isValidReport);
+    }
+    if (isValidReport(rec)) {
+      return [rec];
+    }
+  }
+  return [];
+}
+
+function saveSingleDeepDiveJson(parsedJson: Record<string, unknown>): DeepDiveSummary {
+  const snap = parsedJson.snapshot as Record<string, unknown>;
+  const verd = parsedJson.verdict as Record<string, unknown>;
+  const val = (parsedJson.valuation ?? {}) as Record<string, unknown>;
+  const sym = String(snap.symbol || "STOCK").trim().toUpperCase();
+  const dateStr = String(snap.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const id = safeFileId(`deep_dive_${sym}_${dateStr}`);
+  const stored = {
+    ...parsedJson,
+    type: "stonks_deep_dive",
+    savedAt: new Date().toISOString(),
+  };
+
+  ensureReportsDir();
+  for (const oldExt of [".html", ".meta.json"]) {
+    const oldPath = resolve(REPORTS_DIR, `${id}${oldExt}`);
+    if (existsSync(oldPath)) {
+      try {
+        unlinkSync(oldPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  writeFileSync(resolve(REPORTS_DIR, `${id}.json`), JSON.stringify(stored, null, 2) + "\n", "utf-8");
+  const targetNum = Number(val.targetPrice);
+  return {
+    id,
+    symbol: sym,
+    company: String(snap.company || sym),
+    asOfDate: dateStr,
+    verdict: String(verd.choice || "Review"),
+    polarity:
+      verd.polarity === "buy" || verd.polarity === "watch" || verd.polarity === "wait"
+        ? verd.polarity
+        : "watch",
+    targetPrice: Number.isFinite(targetNum) && targetNum > 0 ? targetNum : null,
+    currency: String(snap.currency || ""),
+    format: "json",
+    savedAt: stored.savedAt,
+  };
+}
+
+interface LastScanSkippedReport {
+  date: string;
+  scannedAt: string;
+  region: string;
+  regionLabel: string;
+  totalScanned: number;
+  passedCount: number;
+  fallbackResolvedCount?: number;
+  secFallbackCount?: number;
+  skipped: SkippedTickerItem[];
+}
+
+function loadLastScanSkippedReport(): LastScanSkippedReport | null {
+  if (!existsSync(SKIPPED_REPORT_FILE)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(SKIPPED_REPORT_FILE, "utf-8")) as LastScanSkippedReport;
+    if (raw && Array.isArray(raw.skipped)) return raw;
+  } catch {
+    // ignore corrupt file
+  }
+  return null;
 }
 
 interface Stage2Survivor {
@@ -2841,6 +3010,22 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    // Persistent Skipped Tickers from Latest Market Scan
+    if (method === "GET" && pathname === "/api/scan-skipped") {
+      sendJson(res, 200, { report: loadLastScanSkippedReport() });
+      return;
+    }
+
+    if (method === "DELETE" && pathname === "/api/scan-skipped") {
+      try {
+        if (existsSync(SKIPPED_REPORT_FILE)) unlinkSync(SKIPPED_REPORT_FILE);
+      } catch {
+        // ignore
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     // Deep-Dive Reports Library (GET list / GET html / GET summary / POST save / DELETE one)
     if (method === "GET" && pathname === "/api/reports") {
       sendJson(res, 200, { reports: listDeepDiveReports() });
@@ -2888,63 +3073,22 @@ const server = createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const rawText = String(body.rawText ?? "");
 
-      // 1. Primary path: compact JSON deep-dive response from Gemini (rendered into Template v13 on view)
-      let parsedJson: Record<string, unknown> | null = null;
+      // 1. Primary path: compact JSON deep-dive response from Gemini (single OR multi-company batch)
+      let parsedList: Array<Record<string, unknown>> = [];
       try {
-        const candidate = extractJsonObjectFromAiText(rawText);
-        if (candidate.snapshot && typeof candidate.snapshot === "object" && candidate.verdict) {
-          parsedJson = candidate;
-        }
+        parsedList = extractDeepDiveObjectsFromAiText(rawText);
       } catch {
         // fall through to HTML fallback
       }
 
-      if (parsedJson) {
-        const snap = parsedJson.snapshot as Record<string, unknown>;
-        const verd = parsedJson.verdict as Record<string, unknown>;
-        const val = (parsedJson.valuation ?? {}) as Record<string, unknown>;
-        const sym = String(snap.symbol || "STOCK").trim().toUpperCase();
-        const dateStr = String(snap.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
-        const id = safeFileId(`deep_dive_${sym}_${dateStr}`);
-        const stored = {
-          ...parsedJson,
-          type: "stonks_deep_dive",
-          savedAt: new Date().toISOString(),
-        };
-
-        ensureReportsDir();
-        // If an older HTML file exists for the same id, remove it so the new JSON takes precedence
-        for (const oldExt of [".html", ".meta.json"]) {
-          const oldPath = resolve(REPORTS_DIR, `${id}${oldExt}`);
-          if (existsSync(oldPath)) {
-            try {
-              unlinkSync(oldPath);
-            } catch {
-              // ignore
-            }
-          }
-        }
-        writeFileSync(resolve(REPORTS_DIR, `${id}.json`), JSON.stringify(stored, null, 2) + "\n", "utf-8");
-        const targetNum = Number(val.targetPrice);
-        const summary: DeepDiveSummary = {
-          id,
-          symbol: sym,
-          company: String(snap.company || sym),
-          asOfDate: dateStr,
-          verdict: String(verd.choice || "Review"),
-          polarity:
-            verd.polarity === "buy" || verd.polarity === "watch" || verd.polarity === "wait"
-              ? verd.polarity
-              : "watch",
-          targetPrice: Number.isFinite(targetNum) && targetNum > 0 ? targetNum : null,
-          currency: String(snap.currency || ""),
-          format: "json",
-          savedAt: stored.savedAt,
-        };
+      if (parsedList.length > 0) {
+        const summaries = parsedList.map((item) => saveSingleDeepDiveJson(item));
         sendJson(res, 200, {
           ok: true,
-          id,
-          summary,
+          count: summaries.length,
+          id: summaries[0].id,
+          summary: summaries[0],
+          summaries,
           reports: listDeepDiveReports(),
         });
         return;
@@ -2970,8 +3114,10 @@ const server = createServer(async (req, res) => {
         );
         sendJson(res, 200, {
           ok: true,
+          count: 1,
           id,
           summary,
+          summaries: [summary],
           reports: listDeepDiveReports(),
         });
         return;
@@ -3270,15 +3416,35 @@ const server = createServer(async (req, res) => {
       }
 
       if (action === "deep_dive") {
-        const ticker = String(body.ticker ?? "").trim().toUpperCase();
-        if (!ticker || !/^[A-Z0-9.=^/-]{1,20}$/.test(ticker)) {
-          sendJson(res, 400, { error: "Invalid ticker symbol." });
+        const rawList: string[] = [];
+        if (Array.isArray(body.tickers)) {
+          for (const item of body.tickers) {
+            rawList.push(String(item ?? ""));
+          }
+        }
+        if (typeof body.ticker === "string" && body.ticker.trim()) {
+          rawList.push(body.ticker);
+        }
+        const tickers = [
+          ...new Set(
+            rawList
+              .flatMap((s) => s.split(/[,\s;]+/))
+              .map((t) => t.trim().toUpperCase())
+              .filter(Boolean)
+          ),
+        ];
+        if (tickers.length === 0 || tickers.some((t) => !/^[A-Z0-9.=^/-]{1,20}$/.test(t))) {
+          sendJson(res, 400, { error: "Enter one or more valid ticker symbols." });
           return;
         }
         const saveFile = Boolean(body.saveFile);
-        const args = saveFile ? [ticker, "--file"] : [ticker];
-        const job = startScriptJob("deep_dive", args, { ticker, saveFile });
-        sendJson(res, 200, { ok: true, id: job.id });
+        const args = saveFile ? [...tickers, "--file"] : [...tickers];
+        const job = startScriptJob("deep_dive", args, {
+          ticker: tickers[0],
+          tickers,
+          saveFile,
+        });
+        sendJson(res, 200, { ok: true, id: job.id, tickers });
         return;
       }
 
