@@ -1347,12 +1347,12 @@ MANDATORY RESEARCH & CALCULATION RULES
 2. SECTION-BY-SECTION RULES:
    - Section 2 (Valuation, Peer Multiples & Action Zones):
      * Volatility Tier (5Y Beta; note realized vol if higher): Low (<1.0): 10–15% off | Moderate (1.0–1.5): 15–25% off | High (>1.5): 25–35%+ off.
-     * Fair Value Anchor: Conservative intrinsic/fair-value anchor (cross-check Street targets, historical multiples, EV/EBIT, Owner Earnings; haircut aggressive consensus).
+     * Fair Value Anchor: Conservative intrinsic/fair-value anchor (cross-check Street targets, historical multiples, EV/EBIT, Owner Earnings; haircut aggressive consensus). For high-reinvestment compounders, separate Maintenance CapEx from deliberate Growth CapEx (and note expensed growth R&D/S&M or consolidated fintech/credit-book funding distortions) so Fair Value reflects true steady-state earning power — ONLY credit growth spending when historical incremental ROIC (ROIIC >15%) proves it widens the moat.
      * targetPrice = fairValueAnchor * (1 - discountPct / 100) as a plain number in native currency.
      * currentVsTargetPct = ((currentPrice / targetPrice) - 1) * 100 (1 decimal).
      * Enterprise Value = Market Cap + Total Debt - Cash & Equivalents.
      * Implied Growth (Reverse DCF): 5–10Y annual FCF / Owner Earnings growth rate priced in at current share price for a 10–12% hurdle return.
-     * B&M Owner Earnings Yield = (Normalized Owner Earnings ex-SBC / Market Cap) vs. 10Y Treasury Yield (+ local 10Y if non-US).
+     * B&M Owner Earnings Yield = (Normalized Owner Earnings ex-SBC using estimated Maintenance CapEx / Market Cap) vs. 10Y Treasury Yield (+ local 10Y if non-US).
      * Multiples Table (4 rows): Row 1 = Target Company (isTarget: true), Row 2 = 5-Year Historical Avg / Med, Rows 3–4 = 2 closest direct peers. Include TTM P/E, Fwd P/E, EV/EBIT, P/S, P/FCF, and Margin / ROIC & Relative Context.
      * Action Zones: Buy <= Target | Watch = Target to Target * 1.10 (+10%) | Wait > Target * 1.10.
    - Section 3 (Technicals):
@@ -1362,7 +1362,8 @@ MANDATORY RESEARCH & CALCULATION RULES
    - Section 5 (Thesis & Inversion):
      * 4 concrete Bull catalysts, 4 concrete Bear risks, and Munger's Inversion Test (realistic path to permanently lose 50%+ earning power in 5–10 years).
    - Section 6 (Financial Health & B&M Scorecard):
-     * Fill all 9 financial metric rows (latest figure + YoY/QoQ context) AND all 4 B&M Quality Scorecard rows (PASS / BORDERLINE / WATCH / FAIL + concrete metrics): (1) ROE, ROIC & Incremental ROIC (15% hurdle), (2) Owner Earnings Ex-SBC, (3) Financial Fortress (Net Debt/EBITDA < 2.0–2.5x, D/E <= 0.5, maturity wall), (4) 10-Year Earnings Consistency.
+     * Fill all 9 financial metric rows (latest figure + YoY/QoQ context) AND all 4 B&M Quality Scorecard rows (PASS / BORDERLINE / WATCH / FAIL + concrete metrics): (1) ROE, ROIC & Incremental ROIC (15% hurdle), (2) Owner Earnings Ex-SBC (separate Maintenance CapEx vs. Growth CapEx), (3) Financial Fortress (Net Debt/EBITDA < 2.0–2.5x, D/E <= 0.5, maturity wall), (4) 10-Year Earnings Consistency.
+     * Reinvestment & Structure Nuance: Do NOT mechanically FAIL ROIC, Owner Earnings, or Financial Fortress solely because near-term numbers are compressed by deliberate high-ROI growth CapEx/R&D or a consolidated fintech/credit arm (e.g. MELI's Mercado Pago funding debt). Evaluate core unit economics and historical ROIIC (>15% hurdle) — credit genuine moat-widening reinvestment, but explicitly flag and FAIL defensive or low-ROI capital intensity.
    - Section 7 (Capital Allocation):
      * 3–5Y share count trend, splits, buyback price discipline, dividend status/yield/payout, SBC % of OCF/FCF, and B&M $1 Retained Earnings Test & M&A discipline.
    - Section 8 (Earnings & Drawdowns):

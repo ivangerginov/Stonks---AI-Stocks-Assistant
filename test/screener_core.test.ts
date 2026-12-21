@@ -161,6 +161,68 @@ describe("evaluateFinancialMetrics", () => {
     );
     assert.deepEqual(res, { ok: false, reason: "failedThresholds" });
   });
+
+  it("catches MELI-style fast-growing reinvestors via the Reinvestor lane while rejecting slow/unprofitable traps", () => {
+    // MELI-like profile: ROIC 10.4% (<12%), Rev +45.1%, OE Yield 16.3%, ND/OE 0.98x, 0% dilution, 0% SBC
+    const meliLike: ExtractedFinancials = {
+      periodLabel: "TTM",
+      asOf: "2026-09-30",
+      revGrowthPct: 45.1,
+      opInc: 2_859_000_000,
+      ocf: 13_896_000_000,
+      capex: 1_642_000_000,
+      sbc: 0,
+      shares: 50_696_802,
+      prevShares: 50_697_182,
+      equity: 8_200_000_000,
+      debt: 16_154_000_000,
+      cash: 4_162_000_000,
+      effectiveTaxRate: 0.2646,
+    };
+    const meliRes = evaluateFinancialMetrics(meliLike, 75_175_747_584, DEFAULT_THRESHOLDS);
+    assert.equal(meliRes.ok, true);
+    if (meliRes.ok) {
+      assert.equal(meliRes.metrics.reinvestor, true);
+      assert.ok(meliRes.metrics.roicPct > 10 && meliRes.metrics.roicPct < 11);
+      assert.match(meliRes.metrics.reinvestorNote ?? "", /growth reinvestment/i);
+    }
+
+    // Heavy growth-CapEx compounder: CapEx = 80% of OCF compresses OE Yield below 4%,
+    // but Rev +22%, ROIC 11%, and Pre-CapEx OCF ex-SBC Yield = 7.3%
+    const heavyCapex: ExtractedFinancials = {
+      ...baseFin,
+      revGrowthPct: 22,
+      opInc: 35,
+      ocf: 120,
+      capex: 96, // 80% of OCF -> OE = 14 -> OE Yield = 0.93% (<4%), Pre-CapEx Yield = 110/1500 = 7.3%
+      sbc: 10,
+      equity: 250,
+      debt: 50,
+      cash: 50, // IC = 250 -> NOPAT = 28 -> ROIC = 11.2%
+    };
+    const heavyRes = evaluateFinancialMetrics(heavyCapex, 1500, DEFAULT_THRESHOLDS);
+    assert.equal(heavyRes.ok, true);
+    if (heavyRes.ok) {
+      assert.equal(heavyRes.metrics.reinvestor, true);
+      assert.match(heavyRes.metrics.reinvestorNote ?? "", /Heavy CapEx/i);
+    }
+
+    // Slow grower with 10% ROIC must STILL fail (Rev Growth 6% < 15%)
+    const slowLowRoic = evaluateFinancialMetrics(
+      { ...meliLike, revGrowthPct: 6 },
+      75_175_747_584,
+      DEFAULT_THRESHOLDS
+    );
+    assert.deepEqual(slowLowRoic, { ok: false, reason: "failedThresholds" });
+
+    // Low-ROIC capital burner (ROIC 5% < 8%) must STILL fail even with 30% rev growth
+    const lowRoicBurner = evaluateFinancialMetrics(
+      { ...heavyCapex, opInc: 15, revGrowthPct: 30 }, // ROIC = 4.8%
+      1500,
+      DEFAULT_THRESHOLDS
+    );
+    assert.deepEqual(lowRoicBurner, { ok: false, reason: "failedThresholds" });
+  });
 });
 
 describe("mapAcwiToYahooSymbol", () => {
@@ -366,7 +428,7 @@ describe("region filtering, stage 2 prompt, and fundamentals cache", () => {
     assert.equal(merged[0].name, "ASML Holding");
   });
 
-  it("annotates asset-light stocks in Stage 2 prompt", () => {
+  it("annotates asset-light and Reinvestor stocks in Stage 2 prompt", () => {
     const prompt = buildStage2Prompt(
       [
         {
@@ -386,11 +448,33 @@ describe("region filtering, stage 2 prompt, and fundamentals cache", () => {
           shareChgPct: -2,
           sbcToOcfPct: 5,
         },
+        {
+          symbol: "MELI",
+          region: "SA",
+          name: "MercadoLibre",
+          currency: "USD",
+          price: 1482.85,
+          marketCapB: 75.2,
+          periodLabel: "TTM",
+          asOf: "2026-09-30",
+          roicPct: 10.4,
+          oeYieldPct: 16.3,
+          netDebtToOe: 0.98,
+          revGrowthPct: 45.1,
+          shareChgPct: 0,
+          sbcToOcfPct: 0,
+          capexToOcfPct: 12,
+          reinvestor: true,
+          reinvestorNote: "ROIC 10.4% (growth reinvestment) while Rev +45.1%",
+        },
       ],
       "2026-12-21",
       false
     );
     assert.match(prompt, /Asset-Light/);
+    assert.match(prompt, /\[SA \| TTM as of 2026-09-30 \| Reinvestor\]/);
+    assert.match(prompt, /1 standard, 1 Reinvestor/);
+    assert.match(prompt, /value-creating growth CapEx/i);
     assert.match(prompt, /stonks_stage2/);
   });
 

@@ -680,6 +680,14 @@ async function evaluateCompany(
       revGrowthPct: evaluated.metrics.revGrowthPct,
       shareChgPct: evaluated.metrics.shareChgPct,
       sbcToOcfPct: evaluated.metrics.sbcToOcfPct,
+      capexToOcfPct: evaluated.metrics.capexToOcfPct,
+      preCapexYieldPct: evaluated.metrics.preCapexYieldPct,
+      ...(evaluated.metrics.reinvestor
+        ? {
+            reinvestor: true,
+            reinvestorNote: evaluated.metrics.reinvestorNote,
+          }
+        : {}),
     },
   };
 }

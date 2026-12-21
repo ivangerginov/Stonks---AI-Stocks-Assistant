@@ -93,6 +93,10 @@ export interface RankedStock {
   revGrowthPct: number;
   shareChgPct: number;
   sbcToOcfPct: number;
+  capexToOcfPct?: number;
+  preCapexYieldPct?: number;
+  reinvestor?: boolean;
+  reinvestorNote?: string;
 }
 
 export interface ScanCheckpoint {
@@ -441,6 +445,10 @@ export interface EvaluatedMetrics {
   revGrowthPct: number;
   shareChgPct: number;
   sbcToOcfPct: number;
+  capexToOcfPct: number;
+  preCapexYieldPct: number;
+  reinvestor: boolean;
+  reinvestorNote?: string;
 }
 
 export type EvaluationResult =
@@ -453,7 +461,10 @@ export function evaluateFinancialMetrics(
   thresholds: ScannerThresholds
 ): EvaluationResult {
   const ownerEarnings = fin.ocf - fin.capex - fin.sbc;
-  if (ownerEarnings <= 0) {
+  const preCapexCash = fin.ocf - fin.sbc;
+  const capexToOcfPct = fin.ocf > 0 ? (fin.capex / fin.ocf) * 100 : 0;
+
+  if (ownerEarnings <= 0 && (fin.ocf <= 0 || preCapexCash <= 0)) {
     return { ok: false, reason: "negOwnerEarnings" };
   }
 
@@ -463,7 +474,9 @@ export function evaluateFinancialMetrics(
       : DEFAULT_TAX_RATE;
   const nopat = fin.opInc * (1 - taxRate);
   const investedCapital = fin.equity + fin.debt - fin.cash;
-  const netDebtToOe = (fin.debt - fin.cash) / ownerEarnings;
+  const netDebt = fin.debt - fin.cash;
+  const cashFlowDenom = ownerEarnings > 0 ? ownerEarnings : preCapexCash;
+  const netDebtToOe = netDebt / cashFlowDenom;
 
   let roicPct: number;
   let roicAssetLight = false;
@@ -472,12 +485,12 @@ export function evaluateFinancialMetrics(
     roicPct = (nopat / investedCapital) * 100;
   } else {
     if (fin.opInc <= 0) {
-      return { ok: false, reason: "failedThresholds" };
+      return { ok: false, reason: ownerEarnings <= 0 ? "negOwnerEarnings" : "failedThresholds" };
     }
     const isNetCashAssetLight =
       fin.cash > fin.debt || netDebtToOe <= thresholds.maxNetDebtToOe;
     if (!isNetCashAssetLight) {
-      return { ok: false, reason: "failedThresholds" };
+      return { ok: false, reason: ownerEarnings <= 0 ? "negOwnerEarnings" : "failedThresholds" };
     }
     const grossIc = fin.equity + fin.debt;
     if (grossIc > 0) {
@@ -489,32 +502,99 @@ export function evaluateFinancialMetrics(
   }
 
   const oeYieldPct = (ownerEarnings / marketCap) * 100;
+  const preCapexYieldPct = (preCapexCash / marketCap) * 100;
   const revGrowthPct = fin.revGrowthPct;
   const shareChgPct = ((fin.shares - fin.prevShares) / fin.prevShares) * 100;
-  const sbcToOcfPct = (fin.sbc / fin.ocf) * 100;
+  const sbcToOcfPct = fin.ocf > 0 ? (fin.sbc / fin.ocf) * 100 : 100;
 
-  if (
-    roicPct < thresholds.minRoicPct ||
-    oeYieldPct < thresholds.minOeYieldPct ||
-    netDebtToOe > thresholds.maxNetDebtToOe ||
-    revGrowthPct < thresholds.min1yRevGrowthPct ||
-    shareChgPct > thresholds.max1yShareChgPct ||
-    sbcToOcfPct > thresholds.maxSbcToOcfPct
-  ) {
-    return { ok: false, reason: "failedThresholds" };
+  const passesStandard =
+    ownerEarnings > 0 &&
+    roicPct >= thresholds.minRoicPct &&
+    oeYieldPct >= thresholds.minOeYieldPct &&
+    netDebtToOe <= thresholds.maxNetDebtToOe &&
+    revGrowthPct >= thresholds.min1yRevGrowthPct &&
+    shareChgPct <= thresholds.max1yShareChgPct &&
+    sbcToOcfPct <= thresholds.maxSbcToOcfPct;
+
+  if (passesStandard) {
+    return {
+      ok: true,
+      metrics: {
+        roicPct,
+        roicAssetLight,
+        oeYieldPct,
+        netDebtToOe,
+        revGrowthPct,
+        shareChgPct,
+        sbcToOcfPct,
+        capexToOcfPct,
+        preCapexYieldPct,
+        reinvestor: false,
+      },
+    };
+  }
+
+  // Strict Reinvestor Lane: catches fast-growing, GAAP-profitable compounders whose
+  // headline ROIC or FCF is temporarily depressed by deliberate growth reinvestment
+  // (e.g. heavy growth CapEx or a consolidated fintech/credit expansion like MELI),
+  // while keeping debt, dilution, and SBC guardrails just as strict.
+  const minReinvestorRevGrowth = Math.max(15, thresholds.min1yRevGrowthPct);
+  const minReinvestorRoic = Math.max(8, thresholds.minRoicPct - 4);
+  const passesReinvestorGuardrails =
+    fin.opInc > 0 &&
+    fin.ocf > 0 &&
+    preCapexCash > 0 &&
+    revGrowthPct >= minReinvestorRevGrowth &&
+    roicPct >= minReinvestorRoic &&
+    netDebtToOe <= thresholds.maxNetDebtToOe &&
+    shareChgPct <= thresholds.max1yShareChgPct &&
+    sbcToOcfPct <= thresholds.maxSbcToOcfPct;
+
+  if (passesReinvestorGuardrails) {
+    // Path A: Already passes OE Yield today, missed only ROIC slightly while growing >= 15%
+    if (ownerEarnings > 0 && oeYieldPct >= thresholds.minOeYieldPct) {
+      return {
+        ok: true,
+        metrics: {
+          roicPct,
+          roicAssetLight,
+          oeYieldPct,
+          netDebtToOe,
+          revGrowthPct,
+          shareChgPct,
+          sbcToOcfPct,
+          capexToOcfPct,
+          preCapexYieldPct,
+          reinvestor: true,
+          reinvestorNote: `ROIC ${roicPct.toFixed(1)}% (growth reinvestment) while Rev +${revGrowthPct.toFixed(1)}%`,
+        },
+      };
+    }
+
+    // Path B: Heavy growth-CapEx cycle (>= 35% of OCF) compressing OE/FCF while Pre-CapEx OCF ex-SBC is reasonably priced
+    if (capexToOcfPct >= 35 && preCapexYieldPct >= thresholds.minOeYieldPct) {
+      return {
+        ok: true,
+        metrics: {
+          roicPct,
+          roicAssetLight,
+          oeYieldPct,
+          netDebtToOe,
+          revGrowthPct,
+          shareChgPct,
+          sbcToOcfPct,
+          capexToOcfPct,
+          preCapexYieldPct,
+          reinvestor: true,
+          reinvestorNote: `Heavy CapEx (${capexToOcfPct.toFixed(0)}% of OCF; Pre-CapEx OCF Yield ${preCapexYieldPct.toFixed(1)}%)`,
+        },
+      };
+    }
   }
 
   return {
-    ok: true,
-    metrics: {
-      roicPct,
-      roicAssetLight,
-      oeYieldPct,
-      netDebtToOe,
-      revGrowthPct,
-      shareChgPct,
-      sbcToOcfPct,
-    },
+    ok: false,
+    reason: ownerEarnings <= 0 ? "negOwnerEarnings" : "failedThresholds",
   };
 }
 
@@ -1139,7 +1219,17 @@ export function formatRankedRow(c: RankedStock): string {
   const roicDisplay = c.roicAssetLight
     ? `>${c.roicPct.toFixed(1)}% (Asset-Light)`
     : `${c.roicPct.toFixed(1)}%`;
-  return `- **${c.symbol}** [${c.region} | ${c.periodLabel} as of ${c.asOf}] (${c.name}) | Price: ${c.price.toFixed(
+  const tagParts = [c.region, `${c.periodLabel} as of ${c.asOf}`];
+  if (c.reinvestor) tagParts.push("Reinvestor");
+  const extraParts: string[] = [];
+  if (typeof c.capexToOcfPct === "number" && Number.isFinite(c.capexToOcfPct) && c.reinvestor) {
+    extraParts.push(`CapEx/OCF: ${c.capexToOcfPct.toFixed(0)}%`);
+  }
+  if (c.reinvestorNote) {
+    extraParts.push(`Note: ${c.reinvestorNote}`);
+  }
+  const extraSuffix = extraParts.length > 0 ? ` | ${extraParts.join(" | ")}` : "";
+  return `- **${c.symbol}** [${tagParts.join(" | ")}] (${c.name}) | Price: ${c.price.toFixed(
     2
   )} ${c.currency} | MktCap: ${c.marketCapB.toFixed(
     1
@@ -1151,7 +1241,7 @@ export function formatRankedRow(c: RankedStock): string {
     1
   )}% | 1Y Share Chg: ${c.shareChgPct.toFixed(
     1
-  )}% | SBC/OCF: ${c.sbcToOcfPct.toFixed(1)}%`;
+  )}% | SBC/OCF: ${c.sbcToOcfPct.toFixed(1)}%${extraSuffix}`;
 }
 
 export function formatSkippedLine(sk: SkippedTicker): string {
@@ -1164,7 +1254,13 @@ export function buildStage2Prompt(
   today: string,
   includeDividends: boolean
 ): string {
-  const sorted = [...passed].sort((a, b) => b.oeYieldPct - a.oeYieldPct);
+  const standard = passed
+    .filter((c) => !c.reinvestor)
+    .sort((a, b) => b.oeYieldPct - a.oeYieldPct);
+  const reinvestors = passed
+    .filter((c) => Boolean(c.reinvestor))
+    .sort((a, b) => b.revGrowthPct - a.revGrowthPct);
+  const sorted = [...standard, ...reinvestors];
   const rows = sorted.map(formatRankedRow).join("\n");
   const dividendScopeText = includeDividends
     ? "high-ROIC, cash-generative companies (including dividend payers)"
@@ -1179,6 +1275,8 @@ export function buildStage2Prompt(
     `Act as a strict, skeptical, fundamentals-first equity analyst using a guilty-until-proven-innocent standard. Review the Stage 1 global survivors below (Global All-World ETF universe - ${dividendScopeText} evaluated on TTM financials where available).`,
     ``,
     `For each company, ask first why the market might be pricing it cheaply. Downgrade to **WATCH** or **FAIL** any company facing credible AI commoditization, seat-based SaaS compression, secular moat erosion, cyclical peak earnings, ${dividendRiskText}.`,
+    ``,
+    `**Reinvestment & \`[Reinvestor]\` rule (CRITICAL):** Do **not** penalize a company solely because near-term margins, headline ROIC, or reported FCF are temporarily compressed by deliberate **high-ROI growth reinvestment** (such as logistics/fulfillment buildout, R&D, store/capacity expansion, or a consolidated fintech/lending arm like MercadoLibre's Mercado Pago adding loan-funding debt to the balance sheet). However, keep your skeptical standard: for any \`[Reinvestor]\` candidate (or heavy-CapEx survivor), explicitly test whether the spending is **value-creating growth CapEx** that compounds revenue and widens the moat (>15% incremental returns), OR **defensive / capital-intensive spending** (cyclical commodities, utilities, low-return expansion) just to stand still. **FAIL** defensive or low-ROI capital burners; **PASS** or **WATCH** only when unit economics, moat expansion, and historical capital allocation justify the reinvestment.`,
     ``,
     `Output rules (STRICT — my Stonks app parses your response directly):`,
     `1. **DO NOT include any FAIL stocks** anywhere in your response. Drop them completely.`,
@@ -1203,7 +1301,7 @@ export function buildStage2Prompt(
     `}`,
     `\`\`\``,
     ``,
-    `## Stage 1 Survivors (${sorted.length})`,
+    `## Stage 1 Survivors (${sorted.length}${reinvestors.length > 0 ? ` — ${standard.length} standard, ${reinvestors.length} Reinvestor` : ""})`,
     rows || "*(None)*",
   ].join("\n");
 }
