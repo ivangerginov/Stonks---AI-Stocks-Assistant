@@ -12,8 +12,6 @@ import {
   DEFAULT_SETTINGS,
   FUNDAMENTALS_CACHE_FILE,
   HTML_FILE,
-  LATEST_DEEP_DIVE_PROMPT_FILE,
-  LATEST_STAGE2_PROMPT_FILE,
   PUBLIC_DIR,
   REPORTS_DIR,
   SKIPPED_REPORT_FILE,
@@ -31,13 +29,19 @@ import {
   writeClipboardUtf8,
 } from "./src/platform.ts";
 import {
+  applyWatchlistMerge,
+  diffWatchlistImport,
+  exportWatchlistBundle,
   loadAlertState,
   loadAlerts,
   normalizeAlertResponse,
+  parseSharedWatchlistInput,
+  sanitizeShareableAlert,
   saveAlertState,
   saveAlerts,
   type AlertDirection,
   type PriceAlert,
+  type ShareableAlert,
 } from "./src/alerts_store.ts";
 import { refreshWatchlistPrices } from "./src/market_data.ts";
 import { createJobManager } from "./src/job_runner.ts";
@@ -296,91 +300,6 @@ const server = createServer(async (req, res) => {
       const body = await readJsonBody(req, 10 * 1024 * 1024);
       const result = importBackupBundle(body, loadSettings());
       sendJson(res, 200, { ok: true, ...result });
-      return;
-    }
-
-    // Optional Direct Gemini API Integration
-    if (method === "POST" && pathname === "/api/ai/run") {
-      const body = await readJsonBody(req);
-      const cfg = loadSettings();
-      const apiKey = cfg.ai.geminiApiKey.trim();
-      if (!apiKey) {
-        sendJson(res, 400, {
-          error:
-            "Add your Gemini API key in Settings first, or keep using free copy/paste mode.",
-        });
-        return;
-      }
-
-      const source = String(body.source ?? "").toLowerCase();
-      let prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-      if (!prompt) {
-        const sourcePath =
-          source === "stage2"
-            ? LATEST_STAGE2_PROMPT_FILE
-            : source === "deep_dive"
-            ? LATEST_DEEP_DIVE_PROMPT_FILE
-            : "";
-        if (sourcePath && existsSync(sourcePath)) {
-          prompt = readFileSync(sourcePath, "utf-8").trim();
-        }
-      }
-      if (!prompt) {
-        sendJson(res, 400, {
-          error: "No prompt found — generate a prompt first before running with Gemini.",
-        });
-        return;
-      }
-
-      const useSearch =
-        typeof body.useSearch === "boolean"
-          ? body.useSearch
-          : source === "stage2" || source === "deep_dive";
-      const model = (cfg.ai.geminiModel || "gemini-2.5-flash").trim();
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent`;
-      const geminiPayload: Record<string, unknown> = {
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-      };
-      if (useSearch) {
-        geminiPayload.tools = [{ google_search: {} }];
-      }
-      const resp = await fetchWithTimeout(
-        apiUrl,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify(geminiPayload),
-        },
-        120_000
-      );
-      if (!resp.ok) {
-        const errTxt = (await resp.text()).slice(0, 300);
-        sendJson(res, 502, {
-          error: `Gemini API returned status ${resp.status}: ${errTxt}`,
-        });
-        return;
-      }
-      const data = (await resp.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-      };
-      const rawText = (data.candidates?.[0]?.content?.parts ?? [])
-        .map((p) => p.text ?? "")
-        .join("")
-        .trim();
-      if (!rawText) {
-        sendJson(res, 502, {
-          error: "Gemini returned an empty response. Try again or use copy/paste mode.",
-        });
-        return;
-      }
-      sendJson(res, 200, { ok: true, model, rawText });
       return;
     }
 
@@ -799,6 +718,80 @@ const server = createServer(async (req, res) => {
         lastMarketPulse: st.lastMarketPulse ?? null,
         format: store.format,
         siblingKeys,
+      });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/alerts/export") {
+      const store = loadAlerts({ throwOnCorrupt: true });
+      const bundle = exportWatchlistBundle(store.list);
+      const dateTag = bundle.exportedAt.slice(0, 10);
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": `attachment; filename="stonks-watchlist-${dateTag}.json"`,
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify(bundle, null, 2) + "\n");
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/alerts/import/preview") {
+      const body = await readJsonBody(req, 2 * 1024 * 1024);
+      let parsed: { alerts: ShareableAlert[]; skippedInvalid: number };
+      try {
+        parsed = parseSharedWatchlistInput({
+          rawText: typeof body.rawText === "string" ? body.rawText : undefined,
+          bundle: body.bundle,
+        });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : "Invalid watchlist data.",
+        });
+        return;
+      }
+      const store = loadAlerts({ throwOnCorrupt: true });
+      const diff = diffWatchlistImport(store.list, parsed.alerts);
+      sendJson(res, 200, {
+        ok: true,
+        totalIncoming: parsed.alerts.length,
+        skippedInvalid: parsed.skippedInvalid,
+        ...diff,
+      });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/alerts/import/apply") {
+      const body = await readJsonBody(req, 2 * 1024 * 1024);
+      const mode = String(body.mode ?? "").trim().toLowerCase();
+      if (mode !== "merge" && mode !== "replace") {
+        sendJson(res, 400, { error: 'Mode must be "merge" or "replace".' });
+        return;
+      }
+      if (!Array.isArray(body.items) || body.items.length === 0) {
+        sendJson(res, 400, { error: "Select at least one stock to apply." });
+        return;
+      }
+      const items: ShareableAlert[] = [];
+      for (const raw of body.items) {
+        const clean = sanitizeShareableAlert(raw);
+        if (!clean) {
+          sendJson(res, 400, {
+            error: "One or more selected watchlist entries are invalid.",
+          });
+          return;
+        }
+        items.push(clean);
+      }
+
+      const store = loadAlerts({ throwOnCorrupt: true });
+      const counts = applyWatchlistMerge(store, { mode, items });
+      saveAlerts(store);
+      const st = loadAlertState();
+      sendJson(res, 200, {
+        ok: true,
+        mode,
+        ...counts,
+        alerts: normalizeAlertResponse(store.list, st.lastQuotes),
       });
       return;
     }

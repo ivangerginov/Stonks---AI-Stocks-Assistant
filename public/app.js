@@ -20,6 +20,7 @@
         deletingComparisonId: null,
         watchlistSort: "default",
         targetDrawerOpen: false,
+        shareDrawerOpen: false,
         shuttingDown: false
       };
 
@@ -245,6 +246,33 @@
 
       var toggleTargetDrawerBtn = document.getElementById("toggleTargetDrawerBtn");
       var targetDrawer = document.getElementById("targetDrawer");
+      var toggleShareDrawerBtn = document.getElementById("toggleShareDrawerBtn");
+      var shareDrawer = document.getElementById("shareDrawer");
+      var watchlistView = document.getElementById("view-watchlist");
+      var watchlistDragOverlay = document.getElementById("watchlistDragOverlay");
+      var exportWatchlistBtn = document.getElementById("exportWatchlistBtn");
+      var copyWatchlistBtn = document.getElementById("copyWatchlistBtn");
+      var watchlistDropzone = document.getElementById("watchlistDropzone");
+      var importWatchlistFileBtn = document.getElementById("importWatchlistFileBtn");
+      var importWatchlistFile = document.getElementById("importWatchlistFile");
+      var importWatchlistClipboardBtn = document.getElementById("importWatchlistClipboardBtn");
+      var toggleWatchlistPasteBtn = document.getElementById("toggleWatchlistPasteBtn");
+      var watchlistPasteBox = document.getElementById("watchlistPasteBox");
+      var watchlistPasteTextarea = document.getElementById("watchlistPasteTextarea");
+      var previewWatchlistPasteBtn = document.getElementById("previewWatchlistPasteBtn");
+      var watchlistMergePreview = document.getElementById("watchlistMergePreview");
+      var mergePreviewSource = document.getElementById("mergePreviewSource");
+      var mergePreviewSkipped = document.getElementById("mergePreviewSkipped");
+      var mergePreviewSummary = document.getElementById("mergePreviewSummary");
+      var closeMergePreviewBtn = document.getElementById("closeMergePreviewBtn");
+      var mergePresetNewBtn = document.getElementById("mergePresetNewBtn");
+      var mergePresetAllBtn = document.getElementById("mergePresetAllBtn");
+      var mergePresetReplaceBtn = document.getElementById("mergePresetReplaceBtn");
+      var mergeReplaceWarning = document.getElementById("mergeReplaceWarning");
+      var mergePreviewBody = document.getElementById("mergePreviewBody");
+      var mergeSelectionHint = document.getElementById("mergeSelectionHint");
+      var cancelWatchlistMergeBtn = document.getElementById("cancelWatchlistMergeBtn");
+      var applyWatchlistMergeBtn = document.getElementById("applyWatchlistMergeBtn");
       var quickAddForm = document.getElementById("quickAddForm");
       var qaSymbol = document.getElementById("qaSymbol");
       var qaTarget = document.getElementById("qaTarget");
@@ -422,9 +450,25 @@
       }
 
       function setTargetDrawer(open) {
+        if (open && state.shareDrawerOpen) {
+          setShareDrawer(false);
+        }
         state.targetDrawerOpen = open;
         targetDrawer.classList.toggle("open", open);
         toggleTargetDrawerBtn.textContent = open ? "✕ Close" : "+ Set target price";
+      }
+
+      function setShareDrawer(open) {
+        if (open && state.targetDrawerOpen) {
+          state.targetDrawerOpen = false;
+          targetDrawer.classList.remove("open");
+          toggleTargetDrawerBtn.textContent = "+ Set target price";
+        }
+        state.shareDrawerOpen = open;
+        if (shareDrawer) shareDrawer.classList.toggle("open", open);
+        if (toggleShareDrawerBtn) {
+          toggleShareDrawerBtn.textContent = open ? "✕ Close share" : "⇄ Share / Import";
+        }
       }
 
       toggleTargetDrawerBtn.addEventListener("click", function () {
@@ -433,6 +477,12 @@
           qaSymbol.focus();
         }
       });
+
+      if (toggleShareDrawerBtn) {
+        toggleShareDrawerBtn.addEventListener("click", function () {
+          setShareDrawer(!state.shareDrawerOpen);
+        });
+      }
 
       function syncQuickAddHint() {
         var sym = qaSymbol.value.trim().toUpperCase();
@@ -1654,6 +1704,613 @@
         });
       }
 
+      // --- Watchlist Share / Export / Drag & Drop / Copy-Paste with Smart Merge ---
+      var mergeState = {
+        sourceLabel: "",
+        preview: null,
+        mode: "merge",
+        preset: "new_only",
+        selectedNew: {},
+        selectedConflicts: {},
+        selectedIdentical: {}
+      };
+
+      function formatAlertTargetBrief(item) {
+        var dir = item.direction === "above" ? "↑ " : "↓ ";
+        var cur = item.convertToEur ? " EUR" : "";
+        return dir + String(item.target) + cur;
+      }
+
+      function clearWatchlistMergePreview() {
+        mergeState.sourceLabel = "";
+        mergeState.preview = null;
+        mergeState.mode = "merge";
+        mergeState.preset = "new_only";
+        mergeState.selectedNew = {};
+        mergeState.selectedConflicts = {};
+        mergeState.selectedIdentical = {};
+        if (watchlistMergePreview) watchlistMergePreview.style.display = "none";
+        if (mergePreviewBody) mergePreviewBody.innerHTML = "";
+        if (mergeReplaceWarning) mergeReplaceWarning.style.display = "none";
+      }
+
+      function getSelectedMergePayload() {
+        var p = mergeState.preview;
+        if (!p) return { items: [], newCount: 0, updateCount: 0, keepIdenticalCount: 0 };
+        var items = [];
+        var newCount = 0;
+        var updateCount = 0;
+        var keepIdenticalCount = 0;
+
+        (p.added || []).forEach(function (item) {
+          if (mergeState.selectedNew[item.symbol]) {
+            items.push(item);
+            newCount++;
+          }
+        });
+        (p.conflicts || []).forEach(function (c) {
+          if (mergeState.selectedConflicts[c.symbol]) {
+            items.push(c.incoming);
+            updateCount++;
+          } else if (mergeState.mode === "replace") {
+            items.push(c.current);
+          }
+        });
+        (p.identical || []).forEach(function (item) {
+          if (mergeState.mode === "replace") {
+            if (mergeState.selectedIdentical[item.symbol]) {
+              items.push(item);
+              keepIdenticalCount++;
+            }
+          }
+        });
+
+        return {
+          items: items,
+          newCount: newCount,
+          updateCount: updateCount,
+          keepIdenticalCount: keepIdenticalCount
+        };
+      }
+
+      function updateMergeFooterAndPresets() {
+        var p = mergeState.preview;
+        if (!p) return;
+
+        if (mergePresetNewBtn) mergePresetNewBtn.classList.toggle("active", mergeState.preset === "new_only");
+        if (mergePresetAllBtn) mergePresetAllBtn.classList.toggle("active", mergeState.preset === "add_and_update");
+        if (mergePresetReplaceBtn) mergePresetReplaceBtn.classList.toggle("active", mergeState.preset === "replace");
+
+        var sel = getSelectedMergePayload();
+
+        if (mergeReplaceWarning) {
+          if (mergeState.mode === "replace") {
+            var keepSyms = {};
+            sel.items.forEach(function (it) { keepSyms[String(it.symbol || "").toUpperCase()] = true; });
+            var droppedSyms = [];
+            (state.alerts || []).forEach(function (cur) {
+              var sym = String(cur.symbol || "").toUpperCase();
+              if (sym && !keepSyms[sym]) droppedSyms.push(sym);
+            });
+            if (droppedSyms.length > 0) {
+              var shownSyms = droppedSyms.slice(0, 6).join(", ") + (droppedSyms.length > 6 ? ", …" : "");
+              mergeReplaceWarning.style.display = "block";
+              mergeReplaceWarning.textContent =
+                "Warning: Replace mode will remove " + droppedSyms.length +
+                " stock" + (droppedSyms.length === 1 ? "" : "s") +
+                " (" + shownSyms + ") from your current watchlist.";
+            } else {
+              mergeReplaceWarning.style.display = "none";
+            }
+          } else {
+            mergeReplaceWarning.style.display = "none";
+          }
+        }
+
+        if (applyWatchlistMergeBtn) {
+          if (mergeState.mode === "replace") {
+            applyWatchlistMergeBtn.disabled = sel.items.length === 0;
+            applyWatchlistMergeBtn.textContent =
+              sel.items.length > 0
+                ? "Replace watchlist (" + sel.items.length + ")"
+                : "Select at least 1 stock";
+            applyWatchlistMergeBtn.className = "btn btn-danger-solid btn-sm";
+          } else {
+            var totalChanges = sel.newCount + sel.updateCount;
+            applyWatchlistMergeBtn.disabled = totalChanges === 0;
+            if (totalChanges === 0) {
+              applyWatchlistMergeBtn.textContent = "No changes selected";
+            } else {
+              var parts = [];
+              if (sel.newCount > 0) parts.push(sel.newCount + " new");
+              if (sel.updateCount > 0) parts.push(sel.updateCount + " update" + (sel.updateCount === 1 ? "" : "s"));
+              applyWatchlistMergeBtn.textContent = "Apply merge (" + parts.join(", ") + ")";
+            }
+            applyWatchlistMergeBtn.className = "btn btn-gold btn-sm";
+          }
+        }
+
+        if (mergeSelectionHint) {
+          if (mergeState.mode === "replace") {
+            mergeSelectionHint.textContent = "Your watchlist will contain " + sel.items.length + " selected stock(s).";
+          } else if ((p.added || []).length === 0 && (p.conflicts || []).length === 0) {
+            mergeSelectionHint.textContent = "Everything in this import already matches your watchlist.";
+          } else {
+            mergeSelectionHint.textContent =
+              sel.newCount + " to add · " + sel.updateCount + " to update · " +
+              ((p.conflicts || []).length - sel.updateCount) + " kept as yours";
+          }
+        }
+      }
+
+      function applyMergePreset(preset) {
+        var p = mergeState.preview;
+        if (!p) return;
+        mergeState.preset = preset;
+        mergeState.mode = preset === "replace" ? "replace" : "merge";
+        mergeState.selectedNew = {};
+        mergeState.selectedConflicts = {};
+        mergeState.selectedIdentical = {};
+
+        (p.added || []).forEach(function (item) {
+          mergeState.selectedNew[item.symbol] = true;
+        });
+        (p.conflicts || []).forEach(function (c) {
+          mergeState.selectedConflicts[c.symbol] = preset === "add_and_update" || preset === "replace";
+        });
+        (p.identical || []).forEach(function (item) {
+          mergeState.selectedIdentical[item.symbol] = true;
+        });
+
+        renderMergePreview();
+      }
+
+      function renderMergePreview() {
+        var p = mergeState.preview;
+        if (!p || !watchlistMergePreview || !mergePreviewBody) return;
+
+        watchlistMergePreview.style.display = "flex";
+        if (mergePreviewSource) {
+          mergePreviewSource.textContent = mergeState.sourceLabel || "Import preview";
+        }
+        if (mergePreviewSkipped) {
+          if (p.skippedInvalid > 0) {
+            mergePreviewSkipped.style.display = "inline";
+            mergePreviewSkipped.textContent = "(" + p.skippedInvalid + " invalid skipped)";
+          } else {
+            mergePreviewSkipped.style.display = "none";
+          }
+        }
+
+        var added = p.added || [];
+        var conflicts = p.conflicts || [];
+        var identical = p.identical || [];
+        if (mergePreviewSummary) {
+          mergePreviewSummary.textContent =
+            added.length + " new · " +
+            conflicts.length + " conflict" + (conflicts.length === 1 ? "" : "s") + " · " +
+            identical.length + " already identical";
+        }
+
+        mergePreviewBody.innerHTML = "";
+
+        // 1. New stocks
+        if (added.length > 0) {
+          var newSec = document.createElement("div");
+          newSec.className = "merge-section";
+          var newHead = document.createElement("div");
+          newHead.className = "merge-section-head";
+          newHead.textContent = "New stocks (" + added.length + ")";
+          newSec.appendChild(newHead);
+
+          added.forEach(function (item) {
+            var checked = Boolean(mergeState.selectedNew[item.symbol]);
+            var row = document.createElement("label");
+            row.className = "merge-item-row" + (checked ? " selected-new" : "");
+
+            var chk = document.createElement("input");
+            chk.type = "checkbox";
+            chk.checked = checked;
+            chk.addEventListener("change", function () {
+              mergeState.selectedNew[item.symbol] = chk.checked;
+              row.classList.toggle("selected-new", chk.checked);
+              tag.className = "merge-status-tag " + (chk.checked ? "add" : "keep");
+              tag.textContent = chk.checked ? "Will add" : "Skip";
+              updateMergeFooterAndPresets();
+            });
+
+            var main = document.createElement("div");
+            main.className = "merge-item-main";
+            var title = document.createElement("div");
+            title.className = "merge-item-title";
+            var symEl = document.createElement("strong");
+            symEl.className = "mono";
+            symEl.textContent = item.symbol;
+            title.appendChild(symEl);
+            if (item.label && item.label !== item.symbol) {
+              var lblEl = document.createElement("span");
+              lblEl.style.color = "var(--ink-secondary)";
+              lblEl.textContent = item.label;
+              title.appendChild(lblEl);
+            }
+            var detail = document.createElement("div");
+            detail.className = "merge-diff mono";
+            detail.textContent = formatAlertTargetBrief(item);
+            main.appendChild(title);
+            main.appendChild(detail);
+
+            var tag = document.createElement("span");
+            tag.className = "merge-status-tag " + (checked ? "add" : "keep");
+            tag.textContent = checked ? "Will add" : "Skip";
+
+            row.appendChild(chk);
+            row.appendChild(main);
+            row.appendChild(tag);
+            newSec.appendChild(row);
+          });
+          mergePreviewBody.appendChild(newSec);
+        }
+
+        // 2. Conflicts (same symbol, different target/direction/EUR/label)
+        if (conflicts.length > 0) {
+          var confSec = document.createElement("div");
+          confSec.className = "merge-section";
+          var confHead = document.createElement("div");
+          confHead.className = "merge-section-head";
+          confHead.textContent = "Conflicts — check to update to incoming (" + conflicts.length + ")";
+          confSec.appendChild(confHead);
+
+          conflicts.forEach(function (c) {
+            var checked = Boolean(mergeState.selectedConflicts[c.symbol]);
+            var row = document.createElement("label");
+            row.className = "merge-item-row" + (checked ? " selected-conflict" : "");
+
+            var chk = document.createElement("input");
+            chk.type = "checkbox";
+            chk.checked = checked;
+            chk.addEventListener("change", function () {
+              mergeState.selectedConflicts[c.symbol] = chk.checked;
+              row.classList.toggle("selected-conflict", chk.checked);
+              tag.className = "merge-status-tag " + (chk.checked ? "update" : "keep");
+              tag.textContent = chk.checked ? "Update to theirs" : "Keep mine";
+              updateMergeFooterAndPresets();
+            });
+
+            var main = document.createElement("div");
+            main.className = "merge-item-main";
+            var title = document.createElement("div");
+            title.className = "merge-item-title";
+            var symEl = document.createElement("strong");
+            symEl.className = "mono";
+            symEl.textContent = c.symbol;
+            title.appendChild(symEl);
+            if (Array.isArray(c.changes) && c.changes.length > 0) {
+              var chgEl = document.createElement("span");
+              chgEl.className = "setting-hint";
+              chgEl.textContent = "differs: " + c.changes.join(", ");
+              title.appendChild(chgEl);
+            }
+
+            var diffLine = document.createElement("div");
+            diffLine.className = "merge-diff mono";
+            var mine = document.createElement("span");
+            mine.className = "merge-diff-mine";
+            mine.textContent = "Yours: " + formatAlertTargetBrief(c.current) +
+              ((c.changes || []).indexOf("label") >= 0 ? " (" + (c.current.label || c.symbol) + ")" : "");
+            var arrow = document.createElement("span");
+            arrow.textContent = "→";
+            var inc = document.createElement("span");
+            inc.className = "merge-diff-incoming";
+            inc.textContent = "Incoming: " + formatAlertTargetBrief(c.incoming) +
+              ((c.changes || []).indexOf("label") >= 0 ? " (" + (c.incoming.label || c.symbol) + ")" : "");
+            diffLine.appendChild(mine);
+            diffLine.appendChild(arrow);
+            diffLine.appendChild(inc);
+
+            main.appendChild(title);
+            main.appendChild(diffLine);
+
+            var tag = document.createElement("span");
+            tag.className = "merge-status-tag " + (checked ? "update" : "keep");
+            tag.textContent = checked ? "Update to theirs" : "Keep mine";
+
+            row.appendChild(chk);
+            row.appendChild(main);
+            row.appendChild(tag);
+            confSec.appendChild(row);
+          });
+          mergePreviewBody.appendChild(confSec);
+        }
+
+        // 3. Identical stocks
+        if (identical.length > 0) {
+          var idSec = document.createElement("div");
+          idSec.className = "merge-section";
+          var idHead = document.createElement("div");
+          idHead.className = "merge-section-head";
+          idHead.textContent =
+            mergeState.mode === "replace"
+              ? "Already identical — uncheck to remove (" + identical.length + ")"
+              : "Already identical — skipped (" + identical.length + ")";
+          idSec.appendChild(idHead);
+
+          if (mergeState.mode === "replace") {
+            identical.forEach(function (item) {
+              var checked = Boolean(mergeState.selectedIdentical[item.symbol]);
+              var row = document.createElement("label");
+              row.className = "merge-item-row";
+              var chk = document.createElement("input");
+              chk.type = "checkbox";
+              chk.checked = checked;
+              chk.addEventListener("change", function () {
+                mergeState.selectedIdentical[item.symbol] = chk.checked;
+                tag.textContent = chk.checked ? "Keep" : "Remove";
+                updateMergeFooterAndPresets();
+              });
+              var main = document.createElement("div");
+              main.className = "merge-item-main";
+              var t = document.createElement("div");
+              t.className = "merge-item-title";
+              var s = document.createElement("strong");
+              s.className = "mono";
+              s.textContent = item.symbol;
+              t.appendChild(s);
+              var d = document.createElement("span");
+              d.className = "setting-hint mono";
+              d.textContent = formatAlertTargetBrief(item);
+              t.appendChild(d);
+              main.appendChild(t);
+              var tag = document.createElement("span");
+              tag.className = "merge-status-tag keep";
+              tag.textContent = checked ? "Keep" : "Remove";
+              row.appendChild(chk);
+              row.appendChild(main);
+              row.appendChild(tag);
+              idSec.appendChild(row);
+            });
+          } else {
+            var chips = document.createElement("div");
+            chips.className = "merge-identical-chips";
+            identical.forEach(function (item) {
+              var chip = document.createElement("span");
+              chip.className = "merge-identical-chip mono";
+              chip.textContent = item.symbol + " " + formatAlertTargetBrief(item);
+              chips.appendChild(chip);
+            });
+            idSec.appendChild(chips);
+          }
+          mergePreviewBody.appendChild(idSec);
+        }
+
+        updateMergeFooterAndPresets();
+      }
+
+      async function previewWatchlistImport(rawText, sourceLabel) {
+        if (!String(rawText || "").trim()) {
+          showToast("No watchlist JSON provided to import", "error");
+          return;
+        }
+        try {
+          var preview = await apiJson("/api/alerts/import/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rawText: rawText })
+          });
+          setShareDrawer(true);
+          mergeState.sourceLabel = sourceLabel || "Imported watchlist";
+          mergeState.preview = preview;
+          applyMergePreset("new_only");
+          if (watchlistPasteBox) watchlistPasteBox.classList.remove("open");
+          if (watchlistPasteTextarea) watchlistPasteTextarea.value = "";
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      async function handleWatchlistFileImport(file) {
+        if (!file) return;
+        try {
+          var text = await file.text();
+          await previewWatchlistImport(text, "File: " + (file.name || "watchlist.json"));
+        } catch (err) {
+          showToast("Could not read file: " + err.message, "error");
+        }
+      }
+
+      if (exportWatchlistBtn) {
+        exportWatchlistBtn.addEventListener("click", async function () {
+          try {
+            var res = await fetch("/api/alerts/export", {
+              headers: { "X-Stonks-Client": "1" }
+            });
+            if (!res.ok) throw new Error("Export failed (" + res.status + ")");
+            var blob = await res.blob();
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = "stonks-watchlist-" + new Date().toISOString().slice(0, 10) + ".json";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            showToast("Downloaded watchlist JSON!");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      }
+
+      if (copyWatchlistBtn) {
+        copyWatchlistBtn.addEventListener("click", async function () {
+          if (!state.alerts || state.alerts.length === 0) {
+            showToast("Your watchlist is empty — add a stock target first", "info");
+            return;
+          }
+          try {
+            var res = await fetch("/api/alerts/export", {
+              headers: { "X-Stonks-Client": "1" }
+            });
+            if (!res.ok) throw new Error("Export failed (" + res.status + ")");
+            var text = await res.text();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(text);
+              showToast("Copied watchlist (" + state.alerts.length + " stocks) — paste it to a friend!");
+            } else {
+              showToast("Clipboard unavailable — use Download .json instead", "error");
+            }
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      }
+
+      if (importWatchlistFileBtn && importWatchlistFile) {
+        importWatchlistFileBtn.addEventListener("click", function () {
+          importWatchlistFile.click();
+        });
+        importWatchlistFile.addEventListener("change", function () {
+          var file = importWatchlistFile.files && importWatchlistFile.files[0];
+          importWatchlistFile.value = "";
+          handleWatchlistFileImport(file);
+        });
+      }
+
+      if (importWatchlistClipboardBtn) {
+        importWatchlistClipboardBtn.addEventListener("click", async function () {
+          try {
+            var cb = await apiJson("/api/clipboard");
+            if (!cb.text || !cb.text.trim()) {
+              showToast("Clipboard is empty — copy a shared watchlist JSON first", "error");
+              return;
+            }
+            await previewWatchlistImport(cb.text, "Pasted from clipboard");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      }
+
+      if (toggleWatchlistPasteBtn && watchlistPasteBox) {
+        toggleWatchlistPasteBtn.addEventListener("click", function () {
+          watchlistPasteBox.classList.toggle("open");
+          if (watchlistPasteBox.classList.contains("open") && watchlistPasteTextarea) {
+            watchlistPasteTextarea.focus();
+          }
+        });
+      }
+
+      if (previewWatchlistPasteBtn && watchlistPasteTextarea) {
+        previewWatchlistPasteBtn.addEventListener("click", function () {
+          previewWatchlistImport(watchlistPasteTextarea.value, "Pasted JSON");
+        });
+      }
+
+      // Drag & drop anywhere on the Watchlist view (and inside the dropzone)
+      function isFileDragEvent(e) {
+        if (!e.dataTransfer || !e.dataTransfer.types) return false;
+        for (var i = 0; i < e.dataTransfer.types.length; i++) {
+          if (e.dataTransfer.types[i] === "Files") return true;
+        }
+        return false;
+      }
+
+      if (watchlistView) {
+        var dragDepth = 0;
+        watchlistView.addEventListener("dragenter", function (e) {
+          if (!isFileDragEvent(e)) return;
+          e.preventDefault();
+          dragDepth++;
+          if (watchlistDragOverlay) watchlistDragOverlay.classList.add("visible");
+        });
+        watchlistView.addEventListener("dragover", function (e) {
+          if (!isFileDragEvent(e)) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+        });
+        watchlistView.addEventListener("dragleave", function (e) {
+          if (!isFileDragEvent(e)) return;
+          dragDepth = Math.max(0, dragDepth - 1);
+          if (dragDepth === 0 && watchlistDragOverlay) {
+            watchlistDragOverlay.classList.remove("visible");
+          }
+        });
+        watchlistView.addEventListener("drop", function (e) {
+          if (!isFileDragEvent(e)) return;
+          e.preventDefault();
+          dragDepth = 0;
+          if (watchlistDragOverlay) watchlistDragOverlay.classList.remove("visible");
+          if (watchlistDropzone) watchlistDropzone.classList.remove("drag-over");
+          var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          handleWatchlistFileImport(file);
+        });
+      }
+
+      if (watchlistDropzone) {
+        watchlistDropzone.addEventListener("dragover", function (e) {
+          if (!isFileDragEvent(e)) return;
+          e.preventDefault();
+          watchlistDropzone.classList.add("drag-over");
+        });
+        watchlistDropzone.addEventListener("dragleave", function () {
+          watchlistDropzone.classList.remove("drag-over");
+        });
+        watchlistDropzone.addEventListener("drop", function (e) {
+          watchlistDropzone.classList.remove("drag-over");
+        });
+      }
+
+      if (mergePresetNewBtn) {
+        mergePresetNewBtn.addEventListener("click", function () { applyMergePreset("new_only"); });
+      }
+      if (mergePresetAllBtn) {
+        mergePresetAllBtn.addEventListener("click", function () { applyMergePreset("add_and_update"); });
+      }
+      if (mergePresetReplaceBtn) {
+        mergePresetReplaceBtn.addEventListener("click", function () { applyMergePreset("replace"); });
+      }
+      if (closeMergePreviewBtn) {
+        closeMergePreviewBtn.addEventListener("click", clearWatchlistMergePreview);
+      }
+      if (cancelWatchlistMergeBtn) {
+        cancelWatchlistMergeBtn.addEventListener("click", clearWatchlistMergePreview);
+      }
+      if (applyWatchlistMergeBtn) {
+        applyWatchlistMergeBtn.addEventListener("click", async function () {
+          var sel = getSelectedMergePayload();
+          if (sel.items.length === 0) return;
+          applyWatchlistMergeBtn.disabled = true;
+          try {
+            var res = await apiJson("/api/alerts/import/apply", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                mode: mergeState.mode,
+                items: sel.items
+              })
+            });
+            state.alerts = res.alerts || [];
+            renderAlerts();
+            syncQuickAddHint();
+            clearWatchlistMergePreview();
+            setShareDrawer(false);
+            if (res.mode === "replace") {
+              showToast(
+                "Replaced watchlist (" + res.totalCount + " stock" + (res.totalCount === 1 ? "" : "s") +
+                (res.removedCount > 0 ? ", removed " + res.removedCount : "") + ")"
+              );
+            } else {
+              var summaryParts = [];
+              if (res.addedCount > 0) summaryParts.push("added " + res.addedCount);
+              if (res.updatedCount > 0) summaryParts.push("updated " + res.updatedCount);
+              showToast("Watchlist updated: " + (summaryParts.join(", ") || "no changes"));
+            }
+          } catch (err) {
+            showToast(err.message, "error");
+            updateMergeFooterAndPresets();
+          }
+        });
+      }
+
       function createInput(id, type, value, placeholder, extraClass) {
         var inp = document.createElement("input");
         if (id) inp.id = id;
@@ -1992,14 +2649,9 @@
       var setMaxSbc = document.getElementById("setMaxSbc");
       var setCacheTtlDays = document.getElementById("setCacheTtlDays");
       var setExcludeFinancials = document.getElementById("setExcludeFinancials");
-      var setGeminiApiKey = document.getElementById("setGeminiApiKey");
-      var setGeminiModel = document.getElementById("setGeminiModel");
       var exportBackupBtn = document.getElementById("exportBackupBtn");
       var importBackupBtn = document.getElementById("importBackupBtn");
       var importBackupFile = document.getElementById("importBackupFile");
-      var stage2AiRunBtn = document.getElementById("stage2AiRunBtn");
-      var ddAiRunBtn = document.getElementById("ddAiRunBtn");
-      var cmpAiRunBtn = document.getElementById("cmpAiRunBtn");
       var clearCacheBtn = document.getElementById("clearCacheBtn");
       var cacheStatusHint = document.getElementById("cacheStatusHint");
       var setSp1d = document.getElementById("setSp1d");
@@ -2120,13 +2772,6 @@
         if (setExcludeFinancials) {
           setExcludeFinancials.checked = cfg.scanner.excludeFinancialsAndReits !== false;
         }
-        var aiCfg = cfg.ai || { geminiApiKey: "", geminiModel: "gemini-2.5-flash" };
-        if (setGeminiApiKey) setGeminiApiKey.value = String(aiCfg.geminiApiKey || "");
-        if (setGeminiModel) setGeminiModel.value = String(aiCfg.geminiModel || "gemini-2.5-flash");
-        var hasAiKey = Boolean(aiCfg.geminiApiKey && aiCfg.geminiApiKey.trim());
-        [stage2AiRunBtn, ddAiRunBtn, cmpAiRunBtn].forEach(function (btn) {
-          if (btn) btn.style.display = hasAiKey ? "inline-flex" : "none";
-        });
         setDiscordWebhook.value = String(cfg.notifications.discordWebhookUrl || "");
         syncHelpWithSettings(cfg);
       }
@@ -2185,10 +2830,6 @@
               soundOnScanComplete: setSoundDone.checked,
               windowsNotifyOnScanComplete: setWinNotifyDone.checked,
               discordWebhookUrl: setDiscordWebhook.value.trim()
-            },
-            ai: {
-              geminiApiKey: setGeminiApiKey ? setGeminiApiKey.value.trim() : "",
-              geminiModel: setGeminiModel && setGeminiModel.value.trim() ? setGeminiModel.value.trim() : "gemini-2.5-flash"
             }
           };
           var res = await apiJson("/api/settings", {
@@ -3395,48 +4036,7 @@
         }
       });
 
-      // --- Optional Gemini API 1-Click Mode & Backup/Restore ---
-      async function runGeminiDirect(btn, payload, onResult) {
-        if (!btn) return;
-        var origLabel = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = "⏳ Thinking...";
-        try {
-          var res = await apiJson("/api/ai/run", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-          });
-          if (!res.rawText) throw new Error("Empty response from Gemini.");
-          await onResult(res.rawText);
-        } catch (err) {
-          showToast(err.message, "error");
-        } finally {
-          btn.disabled = false;
-          btn.textContent = origLabel;
-        }
-      }
-
-      if (stage2AiRunBtn) {
-        stage2AiRunBtn.addEventListener("click", function () {
-          runGeminiDirect(stage2AiRunBtn, { source: "stage2" }, submitStage2Raw);
-        });
-      }
-      if (ddAiRunBtn) {
-        ddAiRunBtn.addEventListener("click", function () {
-          runGeminiDirect(ddAiRunBtn, { source: "deep_dive" }, submitDeepDiveRaw);
-        });
-      }
-      if (cmpAiRunBtn) {
-        cmpAiRunBtn.addEventListener("click", function () {
-          if (!compareState.lastPrompt) {
-            showToast("Generate a comparison prompt first", "error");
-            return;
-          }
-          runGeminiDirect(cmpAiRunBtn, { prompt: compareState.lastPrompt }, submitComparisonRaw);
-        });
-      }
-
+      // --- Backup/Restore ---
       if (exportBackupBtn) {
         exportBackupBtn.addEventListener("click", async function () {
           try {

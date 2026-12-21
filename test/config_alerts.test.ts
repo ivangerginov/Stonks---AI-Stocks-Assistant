@@ -15,9 +15,15 @@ const {
   resetSettingsSection,
   saveSettings,
 } = await import("../src/config.ts");
-const { loadAlerts, normalizeAlertResponse, saveAlerts } = await import(
-  "../src/alerts_store.ts"
-);
+const {
+  applyWatchlistMerge,
+  diffWatchlistImport,
+  exportWatchlistBundle,
+  loadAlerts,
+  normalizeAlertResponse,
+  parseSharedWatchlistInput,
+  saveAlerts,
+} = await import("../src/alerts_store.ts");
 const { writeFileAtomic } = await import("../src/platform.ts");
 
 after(() => {
@@ -91,5 +97,168 @@ describe("alerts store & atomic writes", () => {
     const safe = loadAlerts();
     assert.deepEqual(safe.list, []);
     assert.throws(() => loadAlerts({ throwOnCorrupt: true }));
+  });
+});
+
+describe("watchlist share, parse, diff & merge", () => {
+  it("exports only safe shareable alert fields", () => {
+    const bundle = exportWatchlistBundle([
+      {
+        symbol: " cprt ",
+        label: "Copart",
+        target: 45,
+        direction: "below",
+        convertToEur: true,
+        secretNote: "never-export-this",
+        lastQuote: { price: 44 },
+      },
+      {
+        symbol: "MSFT",
+        target: 350,
+        direction: "above",
+        convertToEur: false,
+      },
+    ]);
+    assert.equal(bundle.type, "stonks_watchlist");
+    assert.equal(bundle.version, 1);
+    assert.equal(bundle.alerts.length, 2);
+    assert.deepEqual(bundle.alerts[0], {
+      symbol: "CPRT",
+      label: "Copart",
+      target: 45,
+      direction: "below",
+      convertToEur: true,
+    });
+    assert.deepEqual(bundle.alerts[1], {
+      symbol: "MSFT",
+      label: "MSFT",
+      target: 350,
+      direction: "above",
+    });
+    assert.equal("secretNote" in (bundle.alerts[0] as any), false);
+    assert.equal("lastQuote" in (bundle.alerts[0] as any), false);
+  });
+
+  it("parses fenced JSON, raw arrays, priceAlerts objects, and stonks_backup bundles with dedup", () => {
+    const fenced = [
+      "Here is my watchlist:",
+      "```json",
+      JSON.stringify({
+        type: "stonks_watchlist",
+        version: 1,
+        alerts: [
+          { symbol: "cprt", label: "Copart Inc", target: "$42.50", direction: "below" },
+          { symbol: "CPRT", label: "Copart", target: 40, direction: "below", convertToEur: true },
+          { symbol: "BAD", target: -5, direction: "below" },
+          { symbol: "", target: 10, direction: "below" },
+        ],
+      }),
+      "```",
+    ].join("\n");
+    const r1 = parseSharedWatchlistInput({ rawText: fenced });
+    assert.equal(r1.skippedInvalid, 2);
+    assert.equal(r1.alerts.length, 1);
+    assert.deepEqual(r1.alerts[0], {
+      symbol: "CPRT",
+      label: "Copart",
+      target: 40,
+      direction: "below",
+      convertToEur: true,
+    });
+
+    const r2 = parseSharedWatchlistInput({
+      rawText: '[{ "symbol": "AAPL", "target": 180, },]',
+    });
+    assert.equal(r2.alerts.length, 1);
+    assert.equal(r2.alerts[0].direction, "below");
+
+    const r3 = parseSharedWatchlistInput({
+      bundle: {
+        priceAlerts: [{ symbol: "GOOGL", label: "Alphabet", target: 150, direction: "below" }],
+      },
+    });
+    assert.equal(r3.alerts[0].symbol, "GOOGL");
+
+    const r4 = parseSharedWatchlistInput({
+      bundle: {
+        type: "stonks_backup",
+        alerts: {
+          priceAlerts: [{ symbol: "NVDA", target: 100, direction: "above" }],
+        },
+      },
+    });
+    assert.equal(r4.alerts[0].symbol, "NVDA");
+
+    assert.throws(() => parseSharedWatchlistInput({ rawText: "not json" }));
+    assert.throws(() => parseSharedWatchlistInput({ rawText: JSON.stringify([{ symbol: "X", target: 0 }]) }));
+  });
+
+  it("diffs new, conflicts (target/direction/currency/label), identical, and existingOnlyCount", () => {
+    const current = [
+      { symbol: "CPRT", label: "Copart", target: 45, direction: "below" as const },
+      { symbol: "MSFT", label: "Microsoft", target: 350, direction: "below" as const },
+      { symbol: "V", label: "Visa", target: 250, direction: "above" as const, convertToEur: true },
+    ];
+    const incoming = [
+      { symbol: "CPRT", label: "Copart", target: 45, direction: "below" as const },
+      { symbol: "MSFT", label: "Microsoft Corp", target: 340, direction: "above" as const, convertToEur: true },
+      { symbol: "COST", label: "Costco", target: 700, direction: "below" as const },
+    ];
+    const diff = diffWatchlistImport(current, incoming);
+    assert.equal(diff.added.length, 1);
+    assert.equal(diff.added[0].symbol, "COST");
+    assert.equal(diff.identical.length, 1);
+    assert.equal(diff.identical[0].symbol, "CPRT");
+    assert.equal(diff.conflicts.length, 1);
+    assert.equal(diff.conflicts[0].symbol, "MSFT");
+    assert.deepEqual(diff.conflicts[0].changes, ["target", "direction", "currency", "label"]);
+    assert.equal(diff.existingCount, 3);
+    assert.equal(diff.existingOnlyCount, 1);
+  });
+
+  it("merges and replaces in object-schema alerts.json while preserving sibling keys", () => {
+    const payload = {
+      customMeta: "keep-intact",
+      priceAlerts: [
+        { symbol: "CPRT", label: "Copart", target: 45, direction: "below", note: "mine" },
+        { symbol: "V", label: "Visa", target: 250, direction: "below" },
+      ],
+    };
+    writeFileAtomic(ALERTS_FILE, JSON.stringify(payload, null, 2));
+
+    const store = loadAlerts({ throwOnCorrupt: true });
+    const mergeRes = applyWatchlistMerge(store, {
+      mode: "merge",
+      items: [
+        { symbol: "CPRT", label: "Copart Inc", target: 42, direction: "below", convertToEur: true },
+        { symbol: "COST", label: "Costco", target: 700, direction: "below" },
+      ],
+    });
+    saveAlerts(store);
+
+    assert.deepEqual(mergeRes, { addedCount: 1, updatedCount: 1, removedCount: 0, totalCount: 3 });
+    const afterMerge = JSON.parse(readFileSync(ALERTS_FILE, "utf-8"));
+    assert.equal(afterMerge.customMeta, "keep-intact");
+    assert.equal(afterMerge.priceAlerts.length, 3);
+    assert.equal(afterMerge.priceAlerts[0].note, "mine");
+    assert.equal(afterMerge.priceAlerts[0].convertToEur, true);
+
+    const store2 = loadAlerts({ throwOnCorrupt: true });
+    const replaceRes = applyWatchlistMerge(store2, {
+      mode: "replace",
+      items: [
+        { symbol: "CPRT", label: "Copart Inc", target: 42, direction: "below" },
+        { symbol: "MSFT", label: "Microsoft", target: 350, direction: "below" },
+      ],
+    });
+    saveAlerts(store2);
+
+    assert.deepEqual(replaceRes, { addedCount: 1, updatedCount: 1, removedCount: 2, totalCount: 2 });
+    const afterReplace = JSON.parse(readFileSync(ALERTS_FILE, "utf-8"));
+    assert.equal(afterReplace.customMeta, "keep-intact");
+    assert.equal(afterReplace.priceAlerts.length, 2);
+    assert.equal(afterReplace.priceAlerts[0].convertToEur, undefined);
+    assert.equal(afterReplace.priceAlerts[0].note, "mine");
+    assert.equal(afterReplace.priceAlerts[1].symbol, "MSFT");
   });
 });

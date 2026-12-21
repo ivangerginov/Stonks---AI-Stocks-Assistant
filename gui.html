@@ -235,7 +235,6 @@
               <span class="setting-hint">After pasting the Stage 2 prompt into Gemini, bring its JSON response right back here.</span>
             </div>
             <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="stage2AiRunBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">✨ Run with Gemini</button>
               <button id="stage2ClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard</button>
               <button id="stage2ManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
               <button id="stage2ClearBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Clear</button>
@@ -322,7 +321,6 @@
               <span class="setting-hint">Copy Gemini's JSON response and view the formatted report cleanly right inside Stonks.</span>
             </div>
             <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="ddAiRunBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">✨ Run with Gemini</button>
               <button id="ddClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
               <button id="ddManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
             </div>
@@ -437,7 +435,6 @@
               <span class="setting-hint">Copy Gemini's JSON response and display the upside, risk, and tradeoff breakdown right here.</span>
             </div>
             <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="cmpAiRunBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">✨ Run with Gemini</button>
               <button id="cmpClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
               <button id="cmpManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
             </div>
@@ -521,6 +518,13 @@
          VIEW 5: PRICE WATCHLIST + EXPANDABLE SET TARGET DRAWER
          ====================================================== -->
     <section id="view-watchlist" class="view" aria-labelledby="watchlistTitle">
+      <div id="watchlistDragOverlay" class="watchlist-drag-overlay" aria-hidden="true">
+        <div class="watchlist-drag-card">
+          <span class="watchlist-drag-icon" aria-hidden="true">⬇</span>
+          <strong>Drop watchlist JSON to import</strong>
+          <span>We'll preview every change before updating your list</span>
+        </div>
+      </div>
       <div class="subview-wrap wide">
         <div class="subview-head">
           <div>
@@ -539,6 +543,7 @@
             </select>
             <button id="refreshLivePricesBtn" type="button" class="btn btn-ghost btn-sm" title="Fetch latest prices without sending Discord alerts">↻ Live prices</button>
             <button id="refreshAlertsBtn" type="button" class="btn btn-ghost btn-sm">↻ Reload</button>
+            <button id="toggleShareDrawerBtn" type="button" class="btn btn-ghost btn-sm">⇄ Share / Import</button>
             <button id="toggleTargetDrawerBtn" type="button" class="btn btn-gold btn-sm">+ Set target price</button>
           </div>
         </div>
@@ -576,6 +581,76 @@
             <input id="qaConvertToEur" type="checkbox">
             <span>Convert live quote to EUR before comparing against target price</span>
           </label>
+        </div>
+
+        <!-- Expandable Share / Import Watchlist Drawer -->
+        <div id="shareDrawer" class="target-drawer share-drawer">
+          <div class="drawer-head">
+            <h3 class="drawer-title">Share or import watchlist</h3>
+            <span class="setting-hint">Shares only symbols, labels &amp; targets — never your settings or Discord webhook.</span>
+          </div>
+
+          <div class="share-row">
+            <div class="share-row-info">
+              <strong>Export your list</strong>
+              <span class="setting-hint">Send a clean <code>.json</code> file or paste directly into Discord, WhatsApp, or Telegram.</span>
+            </div>
+            <div class="share-row-actions">
+              <button id="exportWatchlistBtn" type="button" class="btn btn-ghost btn-sm">⬇ Download .json</button>
+              <button id="copyWatchlistBtn" type="button" class="btn btn-gold btn-sm">Copy to share</button>
+            </div>
+          </div>
+
+          <div id="watchlistDropzone" class="watchlist-dropzone">
+            <div class="dropzone-copy">
+              <strong>Import a friend's watchlist</strong>
+              <span class="setting-hint">Drag &amp; drop a <code>.json</code> file here (or anywhere on this page), pick a file, or paste JSON — nothing changes until you review the merge preview.</span>
+            </div>
+            <div class="share-row-actions">
+              <button id="importWatchlistFileBtn" type="button" class="btn btn-primary btn-sm">Choose .json file</button>
+              <input id="importWatchlistFile" type="file" accept=".json,application/json,text/plain" style="display: none;">
+              <button id="importWatchlistClipboardBtn" type="button" class="btn btn-ghost btn-sm">Paste from clipboard</button>
+              <button id="toggleWatchlistPasteBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
+            </div>
+          </div>
+
+          <div id="watchlistPasteBox" class="paste-area">
+            <textarea id="watchlistPasteTextarea" class="json-input" placeholder='Paste a shared watchlist JSON (raw or inside ```json ... ``` fences)...'></textarea>
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+              <button id="previewWatchlistPasteBtn" type="button" class="btn btn-primary btn-sm">Preview import</button>
+            </div>
+          </div>
+
+          <div id="watchlistMergePreview" class="merge-preview" style="display: none;">
+            <div class="merge-head">
+              <div>
+                <div class="merge-source-row">
+                  <strong id="mergePreviewSource">Import preview</strong>
+                  <span id="mergePreviewSkipped" class="setting-hint" style="display: none;"></span>
+                </div>
+                <div id="mergePreviewSummary" class="setting-hint"></div>
+              </div>
+              <button id="closeMergePreviewBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Close preview">✕</button>
+            </div>
+
+            <div class="merge-presets" role="group" aria-label="Merge mode presets">
+              <button id="mergePresetNewBtn" type="button" class="merge-preset-btn active">Add new only</button>
+              <button id="mergePresetAllBtn" type="button" class="merge-preset-btn">Add &amp; update all</button>
+              <button id="mergePresetReplaceBtn" type="button" class="merge-preset-btn danger">Replace my list</button>
+            </div>
+
+            <div id="mergeReplaceWarning" class="merge-warning" style="display: none;"></div>
+
+            <div id="mergePreviewBody" class="merge-preview-body"></div>
+
+            <div class="merge-footer">
+              <span id="mergeSelectionHint" class="setting-hint"></span>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="cancelWatchlistMergeBtn" type="button" class="btn btn-ghost btn-sm">Cancel</button>
+                <button id="applyWatchlistMergeBtn" type="button" class="btn btn-gold btn-sm">Apply changes</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Watchlist Table -->
@@ -1039,35 +1114,6 @@
               <button id="testWebhookBtn" type="button" class="btn btn-ghost btn-sm">Test webhook</button>
             </div>
             <span class="setting-hint">Used for daily S&amp;P 500, Fear &amp; Greed, and price target alerts. Optional — leave blank to skip Discord.</span>
-          </div>
-        </div>
-
-        <!-- Optional Gemini API (Direct 1-Click Mode) -->
-        <div class="panel panel-gold">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Optional Gemini API (1-click AI mode)</h3>
-              <span class="setting-hint">Leave blank to keep using free copy/paste mode. Stored locally in settings.json only.</span>
-            </div>
-          </div>
-
-          <div class="settings-grid">
-            <div class="field" style="grid-column: span 2;">
-              <label class="field-label" for="setGeminiApiKey">Gemini API key (optional)</label>
-              <input
-                id="setGeminiApiKey"
-                type="password"
-                class="mono"
-                placeholder="AIza... (leave blank to disable direct API buttons)"
-                autocomplete="off"
-                spellcheck="false"
-              >
-            </div>
-            <div class="field">
-              <label class="field-label" for="setGeminiModel">Model name</label>
-              <input id="setGeminiModel" type="text" class="mono" placeholder="gemini-2.5-flash" autocomplete="off" spellcheck="false">
-              <span class="setting-hint">Default: gemini-2.5-flash</span>
-            </div>
           </div>
         </div>
 

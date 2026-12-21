@@ -69,17 +69,11 @@ export interface NotificationSettings {
   discordWebhookUrl: string;
 }
 
-export interface AiSettings {
-  geminiApiKey: string;
-  geminiModel: string;
-}
-
 export interface AppSettings {
   scanner: ScannerSettings;
   alerts: AlertSettings;
   autoScan: AutoScanSettings;
   notifications: NotificationSettings;
-  ai: AiSettings;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -113,10 +107,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     windowsNotifyOnScanComplete: true,
     discordWebhookUrl: "",
   },
-  ai: {
-    geminiApiKey: "",
-    geminiModel: "gemini-2.5-flash",
-  },
 };
 
 export function cloneDefaultSettings(): AppSettings {
@@ -125,7 +115,6 @@ export function cloneDefaultSettings(): AppSettings {
     alerts: { ...DEFAULT_SETTINGS.alerts },
     autoScan: { ...DEFAULT_SETTINGS.autoScan },
     notifications: { ...DEFAULT_SETTINGS.notifications },
-    ai: { ...DEFAULT_SETTINGS.ai },
   };
 }
 
@@ -181,10 +170,6 @@ export function mergeSettingsPatch(
   const nIn =
     raw.notifications && typeof raw.notifications === "object"
       ? (raw.notifications as Record<string, unknown>)
-      : {};
-  const aiIn =
-    raw.ai && typeof raw.ai === "object"
-      ? (raw.ai as Record<string, unknown>)
       : {};
 
   return {
@@ -242,16 +227,6 @@ export function mergeSettingsPatch(
           ? nIn.discordWebhookUrl.trim()
           : base.notifications.discordWebhookUrl,
     },
-    ai: {
-      geminiApiKey:
-        typeof aiIn.geminiApiKey === "string"
-          ? aiIn.geminiApiKey.trim()
-          : base.ai.geminiApiKey,
-      geminiModel:
-        typeof aiIn.geminiModel === "string" && aiIn.geminiModel.trim()
-          ? aiIn.geminiModel.trim()
-          : base.ai.geminiModel,
-    },
   };
 }
 
@@ -276,13 +251,6 @@ export function resetSettingsSection(
             discordWebhookUrl: current.notifications.discordWebhookUrl,
           }
         : current.notifications,
-    ai:
-      section === "ai" || section === "all"
-        ? {
-            ...defaults.ai,
-            geminiApiKey: current.ai.geminiApiKey,
-          }
-        : current.ai,
   };
 }
 

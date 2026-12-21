@@ -265,15 +265,8 @@ describe("gui.ts server integration", () => {
     assert.equal(badEncode.status, 400);
   });
 
-  it("supports backup export/import round-trip and guards /api/ai/run", async () => {
+  it("supports backup export/import round-trip", async () => {
     const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
-
-    const aiNoKey = await fetch(`${BASE_URL}/api/ai/run`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ prompt: "hello" }),
-    });
-    assert.equal(aiNoKey.status, 400);
 
     const expCrossSite = await rawHttp("GET", "/api/backup/export", {
       Host: `127.0.0.1:${PORT}`,
@@ -296,5 +289,114 @@ describe("gui.ts server integration", () => {
     const impJson = (await impRes.json()) as any;
     assert.equal(impJson.ok, true);
     assert.equal(impJson.restoredSettings, true);
+  });
+
+  it("supports watchlist export, cross-site guard, preview diff, and merge/replace apply", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+
+    // Seed initial alerts
+    await fetch(`${BASE_URL}/api/alerts`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ symbol: "CPRT", label: "Copart", target: 45, direction: "below" }),
+    });
+    await fetch(`${BASE_URL}/api/alerts`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ symbol: "V", label: "Visa", target: 250, direction: "below" }),
+    });
+
+    // Cross-site export blocked
+    const crossSite = await rawHttp("GET", "/api/alerts/export", {
+      Host: `127.0.0.1:${PORT}`,
+      "Sec-Fetch-Site": "cross-site",
+    });
+    assert.equal(crossSite.status, 403);
+
+    // Export returns clean downloadable bundle
+    const expRes = await fetch(`${BASE_URL}/api/alerts/export`);
+    assert.equal(expRes.status, 200);
+    assert.match(expRes.headers.get("content-disposition") ?? "", /stonks-watchlist-.*\.json/);
+    const exported = (await expRes.json()) as any;
+    assert.equal(exported.type, "stonks_watchlist");
+    assert.equal(exported.version, 1);
+    assert.equal(exported.alerts.length, 2);
+
+    // Preview does not mutate disk
+    const friendText = "```json\n" + JSON.stringify({
+      type: "stonks_watchlist",
+      version: 1,
+      alerts: [
+        { symbol: "CPRT", label: "Copart", target: 45, direction: "below" },
+        { symbol: "V", label: "Visa", target: 240, direction: "below", convertToEur: true },
+        { symbol: "COST", label: "Costco", target: 700, direction: "below" },
+      ],
+    }) + "\n```";
+    const prevRes = await fetch(`${BASE_URL}/api/alerts/import/preview`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ rawText: friendText }),
+    });
+    assert.equal(prevRes.status, 200);
+    const prev = (await prevRes.json()) as any;
+    assert.equal(prev.ok, true);
+    assert.equal(prev.added.length, 1);
+    assert.equal(prev.conflicts.length, 1);
+    assert.equal(prev.identical.length, 1);
+
+    const stillTwo = (await (await fetch(`${BASE_URL}/api/alerts`)).json()) as any;
+    assert.equal(stillTwo.alerts.length, 2);
+
+    // Apply merge (add COST, update V)
+    const mergeRes = await fetch(`${BASE_URL}/api/alerts/import/apply`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        mode: "merge",
+        items: [prev.added[0], prev.conflicts[0].incoming],
+      }),
+    });
+    assert.equal(mergeRes.status, 200);
+    const merged = (await mergeRes.json()) as any;
+    assert.equal(merged.addedCount, 1);
+    assert.equal(merged.updatedCount, 1);
+    assert.equal(merged.totalCount, 3);
+
+    // Apply replace
+    const repRes = await fetch(`${BASE_URL}/api/alerts/import/apply`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        mode: "replace",
+        items: [{ symbol: "MSFT", label: "Microsoft", target: 350, direction: "below" }],
+      }),
+    });
+    assert.equal(repRes.status, 200);
+    const replaced = (await repRes.json()) as any;
+    assert.equal(replaced.totalCount, 1);
+    assert.equal(replaced.removedCount, 3);
+    assert.equal(replaced.alerts[0].symbol, "MSFT");
+
+    // Guard invalid inputs
+    const badPrev = await fetch(`${BASE_URL}/api/alerts/import/preview`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ rawText: "not valid json" }),
+    });
+    assert.equal(badPrev.status, 400);
+
+    const badApplyMode = await fetch(`${BASE_URL}/api/alerts/import/apply`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ mode: "destroy", items: [{ symbol: "A", target: 1 }] }),
+    });
+    assert.equal(badApplyMode.status, 400);
+
+    const badApplyEmpty = await fetch(`${BASE_URL}/api/alerts/import/apply`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ mode: "merge", items: [] }),
+    });
+    assert.equal(badApplyEmpty.status, 400);
   });
 });

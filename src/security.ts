@@ -6,6 +6,7 @@ const SENSITIVE_GET_PATHS = new Set([
   "/api/clipboard",
   "/api/settings",
   "/api/backup/export",
+  "/api/alerts/export",
 ]);
 
 export type RequestValidationResult =
