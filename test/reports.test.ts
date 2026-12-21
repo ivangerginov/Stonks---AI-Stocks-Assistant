@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +8,8 @@ const tempDir = mkdtempSync(join(tmpdir(), "stonks-reports-"));
 process.env.STONKS_DATA_DIR = tempDir;
 
 const {
+  buildDeepDivePrompt,
+  buildWatchlistAlertsPrompt,
   exportBackupBundle,
   extractDeepDiveObjectsFromAiText,
   extractJsonObjectFromAiText,
@@ -15,12 +17,20 @@ const {
   isValidComparisonId,
   isValidReportId,
   listComparisons,
+  loadLastScanResultsReport,
+  parsePassedCompaniesFromPrompt,
   renderDeepDiveJsonAsHtml,
   safeFileId,
   sanitizeRawHtmlReport,
   saveComparison,
+  saveLastScanResultsReport,
 } = await import("../src/reports.ts");
-const { cloneDefaultSettings } = await import("../src/config.ts");
+const {
+  LAST_SCAN_RESULTS_FILE,
+  LATEST_STAGE2_PROMPT_FILE,
+  SKIPPED_REPORT_FILE,
+  cloneDefaultSettings,
+} = await import("../src/config.ts");
 
 describe("AI JSON extraction", () => {
   it("parses fenced JSON, raw JSON, and trailing commas", () => {
@@ -120,7 +130,7 @@ describe("ID hardening & backup round-trip", () => {
       assert.equal(res.restoredAlerts, true);
       assert.equal(res.reportsRestored, 1);
     } finally {
-      rmSync(tempDir, { recursive: true, force: true });
+      // tempDir cleaned up after all tests complete below
     }
   });
 });
@@ -142,5 +152,130 @@ describe("comparison filename uniqueness", () => {
     assert.notEqual(first.id, second.id);
     assert.notEqual(first.id, third.id);
     assert.equal(listComparisons().length, 3);
+  });
+});
+
+describe("persistent market scan results & deep-dive prompt builder", () => {
+  it("saves and loads persistent market scan results and supports legacy prompt fallback", () => {
+    try {
+      const samplePrompt = `# Stage 2 Qualitative Filter (Global) - 2026-12-21
+
+## Stage 1 Survivors (2)
+- **ADBE** [US | TTM as of 2026-08-31] (Adobe Inc.) | Price: 205.09 USD | MktCap: 79.8B USD | ROIC: 51.4% | OE Yield: 10.68% | NetDebt/OE: 0.28x | 1Y Rev Growth: 10.8% | 1Y Share Chg: -6.9% | SBC/OCF: 19.2%
+- **CPRT** [US | TTM as of 2026-07-31] (Copart, Inc.) | Price: 32.31 USD | MktCap: 28.2B USD | ROIC: 18.3% | OE Yield: 4.36% | NetDebt/OE: -1.48x | 1Y Rev Growth: 4.8% | 1Y Share Chg: -4.3% | SBC/OCF: 2.4%
+`;
+
+      const parsed = parsePassedCompaniesFromPrompt(samplePrompt);
+      assert.equal(parsed.length, 2);
+      assert.equal(parsed[0].symbol, "ADBE");
+      assert.equal(parsed[0].roic, "51.4%");
+      assert.equal(parsed[1].symbol, "CPRT");
+
+      // Legacy fallback when latest_scan_results.json does not exist yet
+      writeFileSync(LATEST_STAGE2_PROMPT_FILE, samplePrompt, "utf-8");
+      writeFileSync(
+        SKIPPED_REPORT_FILE,
+        JSON.stringify({
+          date: "2026-12-21",
+          scannedAt: "2026-12-21T10:20:01.404Z",
+          region: "all",
+          regionLabel: "World ETF",
+          totalScanned: 2114,
+          passedCount: 2,
+          skipped: [{ symbol: "FAB.AD", region: "EMEA", reason: "No data" }],
+        }),
+        "utf-8"
+      );
+
+      const fallbackLoaded = loadLastScanResultsReport();
+      assert.ok(fallbackLoaded);
+      assert.equal(fallbackLoaded.scannedAt, "2026-12-21T10:20:01.404Z");
+      assert.equal(fallbackLoaded.regionLabel, "World ETF");
+      assert.equal(fallbackLoaded.totalScanned, 2114);
+      assert.equal(fallbackLoaded.skippedCount, 1);
+      assert.equal(fallbackLoaded.passedCompanies.length, 2);
+
+      // Direct save & load overrides legacy fallback
+      saveLastScanResultsReport({
+        date: "2026-12-21",
+        scannedAt: "2026-12-21T12:00:00.000Z",
+        region: "us",
+        regionLabel: "US",
+        includeDividends: true,
+        totalScanned: 503,
+        passedCount: 1,
+        skippedCount: 0,
+        passedCompanies: [parsed[1]],
+        promptText: samplePrompt,
+      });
+
+      const savedLoaded = loadLastScanResultsReport();
+      assert.ok(savedLoaded);
+      assert.equal(savedLoaded.region, "us");
+      assert.equal(savedLoaded.includeDividends, true);
+      assert.equal(savedLoaded.passedCount, 1);
+      assert.equal(savedLoaded.passedCompanies[0].symbol, "CPRT");
+      unlinkSync(LAST_SCAN_RESULTS_FILE);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("builds single and batch-of-3 deep-dive prompts cleanly", () => {
+    const single = buildDeepDivePrompt(["cprt"], "2026-12-21");
+    assert.ok(single.includes("**CPRT**"));
+    assert.ok(single.includes('"type": "stonks_deep_dive"'));
+    assert.equal(single.includes('"stonks_deep_dive_batch"'), false);
+
+    const batch = buildDeepDivePrompt(["adbe", "cprt", "nflx", "ADBE"], "2026-12-21");
+    assert.ok(batch.includes("ALL 3 companies"));
+    assert.ok(batch.includes('"type": "stonks_deep_dive_batch"'));
+    assert.ok(batch.includes("ADBE, CPRT, NFLX"));
+  });
+
+  it("builds a watchlist alerts file prompt using each stock's suggested under-X target price", () => {
+    const prompt = buildWatchlistAlertsPrompt(
+      [
+        {
+          summary: {
+            id: "deep_dive_CPRT_2026-12-21",
+            symbol: "CPRT",
+            company: "Copart, Inc.",
+            asOfDate: "2026-12-21",
+            verdict: "Watchlist",
+            polarity: "watch",
+            targetPrice: 35,
+            currency: "USD",
+            format: "json",
+            savedAt: "2026-12-21T10:00:00.000Z",
+          },
+          valuationExcerpt: '{"valuation":{"targetPrice":35}}',
+        },
+        {
+          summary: {
+            id: "deep_dive_ADBE_2026-12-21",
+            symbol: "ADBE",
+            company: "Adobe Inc.",
+            asOfDate: "2026-12-21",
+            verdict: "DCA",
+            polarity: "buy",
+            targetPrice: 195.5,
+            currency: "USD",
+            format: "json",
+            savedAt: "2026-12-21T10:00:00.000Z",
+          },
+          valuationExcerpt: '{"valuation":{"targetPrice":195.5}}',
+        },
+      ],
+      "2026-12-21"
+    );
+
+    assert.ok(prompt.includes("ALL 2 selected companies"));
+    assert.ok(prompt.includes("CPRT, ADBE"));
+    assert.ok(prompt.includes("under 35 USD"));
+    assert.ok(prompt.includes("under 195.5 USD"));
+    assert.ok(prompt.includes('"type": "stonks_watchlist"'));
+    assert.ok(prompt.includes('"direction": "below"'));
+    assert.ok(prompt.includes("stonks-watchlist-2026-12-21.json"));
   });
 });

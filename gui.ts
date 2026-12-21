@@ -13,6 +13,9 @@ import {
   DEFAULT_SETTINGS,
   FUNDAMENTALS_CACHE_FILE,
   HTML_FILE,
+  LAST_SCAN_RESULTS_FILE,
+  LATEST_DEEP_DIVE_PROMPT_FILE,
+  LATEST_STAGE2_PROMPT_FILE,
   PUBLIC_DIR,
   REPORTS_DIR,
   ROOT_DIR,
@@ -21,6 +24,7 @@ import {
   VALID_REGIONS,
   loadSettings,
   mergeSettingsPatch,
+  parseRegionSelection,
   resetSettingsSection,
   saveSettings,
 } from "./src/config.ts";
@@ -29,6 +33,7 @@ import {
   openAppWindow,
   readClipboardUtf8,
   writeClipboardUtf8,
+  writeFileAtomic,
 } from "./src/platform.ts";
 import {
   applyWatchlistMerge,
@@ -49,6 +54,8 @@ import { refreshWatchlistPrices } from "./src/market_data.ts";
 import { createJobManager } from "./src/job_runner.ts";
 import {
   buildComparisonPrompt,
+  buildDeepDivePrompt,
+  buildWatchlistAlertsPrompt,
   exportBackupBundle,
   extractDeepDiveObjectsFromAiText,
   extractHtmlDocumentFromAiText,
@@ -58,6 +65,8 @@ import {
   isValidReportId,
   listComparisons,
   listDeepDiveReports,
+  loadAlertPromptDossier,
+  loadLastScanResultsReport,
   loadLastScanSkippedReport,
   loadReadableDeepDive,
   loadStage2Report,
@@ -498,6 +507,115 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    // Persistent Market Scan Results (Passed Companies & Stage 2 Prompt)
+    if (method === "GET" && pathname === "/api/scan-results") {
+      const report = loadLastScanResultsReport();
+      if (!report) {
+        sendJson(res, 200, { report: null });
+        return;
+      }
+      sendJson(res, 200, {
+        report: {
+          date: report.date,
+          scannedAt: report.scannedAt,
+          region: report.region,
+          regionLabel: report.regionLabel,
+          includeDividends: report.includeDividends,
+          totalScanned: report.totalScanned,
+          passedCount: report.passedCount,
+          skippedCount: report.skippedCount,
+          passedCompanies: report.passedCompanies,
+          hasPrompt: Boolean(report.promptText && report.promptText.trim()),
+        },
+      });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/scan-results/copy") {
+      const report = loadLastScanResultsReport();
+      const text = report?.promptText?.trim() ?? "";
+      if (!report || !text) {
+        sendJson(res, 404, {
+          error: "No saved market scan prompt is available to copy.",
+        });
+        return;
+      }
+      let clipboardCopied = true;
+      try {
+        writeClipboardUtf8(report.promptText);
+      } catch {
+        clipboardCopied = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        text: report.promptText,
+        chars: report.promptText.length,
+        passedCount: report.passedCount,
+        scannedAt: report.scannedAt,
+        clipboardCopied,
+      });
+      return;
+    }
+
+    if (method === "DELETE" && pathname === "/api/scan-results") {
+      for (const file of [LAST_SCAN_RESULTS_FILE, LATEST_STAGE2_PROMPT_FILE]) {
+        try {
+          if (existsSync(file)) unlinkSync(file);
+        } catch {
+          // ignore
+        }
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Fast Synchronous Deep-Dive Prompt Generation (used for Batches-of-3 Queue & quick prompts)
+    if (method === "POST" && pathname === "/api/deep-dive/prompt") {
+      const body = await readJsonBody(req);
+      const rawList: string[] = [];
+      if (Array.isArray(body.tickers)) {
+        for (const item of body.tickers) rawList.push(String(item ?? ""));
+      }
+      if (typeof body.ticker === "string" && body.ticker.trim()) {
+        rawList.push(body.ticker);
+      }
+      const tickers = [
+        ...new Set(
+          rawList
+            .flatMap((s) => s.split(/[,\s;]+/))
+            .map((t) => t.trim().toUpperCase())
+            .filter(Boolean)
+        ),
+      ];
+      if (
+        tickers.length === 0 ||
+        tickers.some((t) => !/^[A-Z0-9.=^/-]{1,20}$/.test(t))
+      ) {
+        sendJson(res, 400, {
+          error: "Enter one or more valid ticker symbols.",
+        });
+        return;
+      }
+
+      const prompt = buildDeepDivePrompt(tickers);
+      writeFileAtomic(LATEST_DEEP_DIVE_PROMPT_FILE, prompt);
+      let clipboardCopied = true;
+      try {
+        writeClipboardUtf8(prompt);
+      } catch {
+        clipboardCopied = false;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        tickers,
+        prompt,
+        chars: prompt.length,
+        clipboardCopied,
+      });
+      return;
+    }
+
     // Persistent Skipped Tickers
     if (method === "GET" && pathname === "/api/scan-skipped") {
       sendJson(res, 200, { report: loadLastScanSkippedReport() });
@@ -680,7 +798,12 @@ const server = createServer(async (req, res) => {
 
       const focus = String(body.focus ?? "balanced").toLowerCase();
       const prompt = buildComparisonPrompt(dossiers, focus);
-      writeClipboardUtf8(prompt);
+      let clipboardCopied = true;
+      try {
+        writeClipboardUtf8(prompt);
+      } catch {
+        clipboardCopied = false;
+      }
 
       sendJson(res, 200, {
         ok: true,
@@ -688,6 +811,48 @@ const server = createServer(async (req, res) => {
         chars: prompt.length,
         symbols: dossiers.map((d) => d.summary.symbol),
         focus,
+        clipboardCopied,
+      });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/compare/alerts-prompt") {
+      const body = await readJsonBody(req);
+      const reportIds = Array.isArray(body.reportIds)
+        ? body.reportIds.map((x) => String(x || "").trim()).filter(Boolean)
+        : [];
+      const uniqueIds = [...new Set(reportIds)];
+      if (uniqueIds.length < 1) {
+        sendJson(res, 400, {
+          error: "Select at least 1 saved deep-dive report to generate an alerts file prompt.",
+        });
+        return;
+      }
+
+      const dossiers = uniqueIds
+        .map((id) => loadAlertPromptDossier(id))
+        .filter((d): d is NonNullable<typeof d> => d !== null);
+      if (dossiers.length < 1) {
+        sendJson(res, 404, {
+          error: "Could not load the selected deep-dive reports.",
+        });
+        return;
+      }
+
+      const prompt = buildWatchlistAlertsPrompt(dossiers);
+      let clipboardCopied = true;
+      try {
+        writeClipboardUtf8(prompt);
+      } catch {
+        clipboardCopied = false;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        prompt,
+        chars: prompt.length,
+        symbols: dossiers.map((d) => d.summary.symbol),
+        clipboardCopied,
       });
       return;
     }
@@ -1031,14 +1196,17 @@ const server = createServer(async (req, res) => {
           return;
         }
 
-        const region = String(body.region ?? "all").toLowerCase();
+        const regionParsed = parseRegionSelection(
+          body.regions !== undefined ? body.regions : body.region ?? "all"
+        );
         const includeDividends = Boolean(body.includeDividends);
-        if (!(VALID_REGIONS as readonly string[]).includes(region)) {
+        if (!regionParsed.ok) {
           sendJson(res, 400, {
-            error: `Invalid region. Expected ${VALID_REGIONS.join(", ")}.`,
+            error: regionParsed.error,
           });
           return;
         }
+        const region = regionParsed.canonical;
         const args = [`--mode=${mode}`, `--region=${region}`, "--json-events"];
         if (includeDividends) args.push("--include-dividends");
         if (noCache) args.push("--no-cache");
@@ -1050,7 +1218,7 @@ const server = createServer(async (req, res) => {
           excludeFinancials,
           noCache,
         });
-        sendJson(res, 200, { ok: true, id: job.id });
+        sendJson(res, 200, { ok: true, id: job.id, region });
         return;
       }
 

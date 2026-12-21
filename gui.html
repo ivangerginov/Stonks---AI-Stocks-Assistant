@@ -156,14 +156,36 @@
 
         <div class="panel">
           <div class="controls-row">
-            <div class="field">
-              <span class="field-label">Market region</span>
-              <div class="pill-group" id="regionGroup" role="group" aria-label="Market region">
-                <button type="button" class="pill-opt active" data-region="all">World ETF</button>
-                <button type="button" class="pill-opt" data-region="us">US</button>
-                <button type="button" class="pill-opt" data-region="eu">EU</button>
-                <button type="button" class="pill-opt" data-region="asia">Asia</button>
-                <button type="button" class="pill-opt" data-region="sa">South America</button>
+            <div class="field" style="flex: 1 1 100%;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                <span class="field-label">Market regions</span>
+                <span id="regionSummaryHint" class="setting-hint">All 5 regions (full World ETF)</span>
+              </div>
+              <div class="region-check-group" id="regionGroup" role="group" aria-label="Market regions">
+                <button type="button" class="region-chip region-chip-all active" data-region-all="1" aria-pressed="true" title="Toggle all World ETF regions on or off">
+                  <span class="region-check-box" aria-hidden="true">✓</span>
+                  <span>All (World ETF)</span>
+                </button>
+                <button type="button" class="region-chip active" data-region="us" aria-pressed="true">
+                  <span class="region-check-box" aria-hidden="true">✓</span>
+                  <span>US</span>
+                </button>
+                <button type="button" class="region-chip active" data-region="eu" aria-pressed="true">
+                  <span class="region-check-box" aria-hidden="true">✓</span>
+                  <span>EU</span>
+                </button>
+                <button type="button" class="region-chip active" data-region="asia" aria-pressed="true" title="Asia including Japan (Nikkei 225)">
+                  <span class="region-check-box" aria-hidden="true">✓</span>
+                  <span>Asia</span>
+                </button>
+                <button type="button" class="region-chip active" data-region="sa" aria-pressed="true">
+                  <span class="region-check-box" aria-hidden="true">✓</span>
+                  <span>South America</span>
+                </button>
+                <button type="button" class="region-chip active" data-region="other" aria-pressed="true" title="Canada, Australia, New Zealand, Middle East &amp; Africa">
+                  <span class="region-check-box" aria-hidden="true">✓</span>
+                  <span>Other World</span>
+                </button>
               </div>
             </div>
 
@@ -211,48 +233,83 @@
         <!-- Scan Progress & Passed Companies (only visible for scan runs) -->
         <div id="scanProgressHost"></div>
 
-        <!-- Persistent Last Scan Skipped Companies Summary -->
-        <div id="lastScanSkippedPanel" class="panel skipped-persistent">
-          <div class="skipped-bar">
-            <button id="lastSkippedToggleBtn" type="button" class="skipped-toggle" aria-expanded="false">
-              <span class="skipped-caret" aria-hidden="true">▸</span>
-              <span id="lastSkippedSummaryText">Last scan skipped companies</span>
-            </button>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="lastSkippedCopyBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Copy skipped list</button>
-              <button id="lastSkippedDismissBtn" type="button" class="btn btn-ghost btn-sm">Dismiss</button>
+        <!-- Persistent Last Market Scan Results Summary -->
+        <div id="savedScanResultsPanel" class="panel saved-scan-panel">
+          <div class="settings-panel-head">
+            <div class="saved-scan-head-left">
+              <div class="saved-scan-title-row">
+                <h3 class="help-section-title">Stage 1 · Last market scan</h3>
+                <span id="savedScanCountPill" class="count-pill mono">0</span>
+                <span id="savedScanAgeBadge" class="scan-age-badge"></span>
+              </div>
+              <span id="savedScanMeta" class="setting-hint"></span>
+            </div>
+            <div class="saved-scan-actions">
+              <button id="savedScanCopyPromptBtn" type="button" class="btn btn-gold btn-sm">Copy Stage 2 prompt</button>
+              <button id="savedScanClearBtn" type="button" class="btn btn-ghost btn-sm">Clear</button>
             </div>
           </div>
-          <div id="lastSkippedMeta" class="setting-hint"></div>
-          <div class="skipped-persistent-body">
+
+          <div id="savedScanTelemetry" class="telemetry-grid"></div>
+          <div id="savedScanNextStep"></div>
+        </div>
+
+        <!-- Stage 2 AI Shortlist (Collapsible — expand when ready to paste Gemini's JSON) -->
+        <div id="stage2Panel" class="panel collapsible-panel">
+          <button id="stage2ToggleBtn" type="button" class="collapsible-toggle" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Stage 2 · AI shortlist</span>
+              <span id="stage2StatusPill" class="setting-hint">Click to expand after running Stage 2 prompt in Gemini</span>
+              <span id="stage2HeaderAgeBadge" class="scan-age-badge" style="display: none;"></span>
+            </span>
+            <span id="stage2ExpandLabel" class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">Paste Gemini's Stage 2 JSON response here to see surviving stocks and pick batches for deep-dive.</span>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="stage2ClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard</button>
+                <button id="stage2ManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
+                <button id="stage2ClearBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Clear</button>
+              </div>
+            </div>
+
+            <div id="stage2PasteBox" class="paste-area">
+              <textarea id="stage2Textarea" class="json-input" placeholder='Paste Gemini&#39;s Stage 2 JSON response here...'></textarea>
+              <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button id="stage2RenderBtn" type="button" class="btn btn-primary btn-sm">Display shortlist</button>
+              </div>
+            </div>
+
+            <div id="stage2ResultsHost"></div>
+          </div>
+        </div>
+
+        <!-- Persistent Last Scan Skipped Companies Summary (Collapsed by default) -->
+        <div id="lastScanSkippedPanel" class="panel skipped-persistent collapsible-panel">
+          <button id="lastSkippedToggleBtn" type="button" class="collapsible-toggle" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span id="lastSkippedSummaryText" class="skipped-toggle-title">Last scan skipped companies</span>
+            </span>
+            <span id="lastSkippedExpandLabel" class="collapsible-action-hint">Expand</span>
+          </button>
+          <div class="skipped-persistent-body collapsible-body">
+            <div class="skipped-bar">
+              <div id="lastSkippedMeta" class="setting-hint"></div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="lastSkippedCopyBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Copy skipped list</button>
+                <button id="lastSkippedDismissBtn" type="button" class="btn btn-ghost btn-sm">Dismiss</button>
+              </div>
+            </div>
             <div class="skipped-list-wrap" style="display: block; max-height: 260px;">
               <div id="lastSkippedGrid" class="skipped-grid"></div>
             </div>
           </div>
-        </div>
-
-        <!-- Stage 2 AI Shortlist (Paste Gemini JSON Response) -->
-        <div class="panel">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Stage 2 AI shortlist</h3>
-              <span class="setting-hint">After pasting the Stage 2 prompt into Gemini, bring its JSON response right back here.</span>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="stage2ClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard</button>
-              <button id="stage2ManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
-              <button id="stage2ClearBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Clear</button>
-            </div>
-          </div>
-
-          <div id="stage2PasteBox" class="paste-area">
-            <textarea id="stage2Textarea" class="json-input" placeholder='Paste Gemini&#39;s Stage 2 JSON response here...'></textarea>
-            <div style="display: flex; justify-content: flex-end; gap: 8px;">
-              <button id="stage2RenderBtn" type="button" class="btn btn-primary btn-sm">Display shortlist</button>
-            </div>
-          </div>
-
-          <div id="stage2ResultsHost"></div>
         </div>
       </div>
     </section>
@@ -272,44 +329,61 @@
           </div>
         </div>
 
-        <form id="deepDiveForm" class="panel">
-          <div class="controls-row">
-            <div class="field" style="flex: 1; min-width: 210px;">
-              <label class="field-label" for="deepDiveTicker">Stock ticker (or comma-separated list)</label>
-              <input
-                id="deepDiveTicker"
-                type="text"
-                class="mono ticker-input"
-                style="max-width: 320px;"
-                placeholder="e.g. CPRT or CPRT, NFLX, DXCM"
-                autocomplete="off"
-                spellcheck="false"
-              >
-            </div>
+        <!-- Step 1: Pick Stock(s) & Generate Prompt -->
+        <div id="ddStep1Panel" class="panel collapsible-panel open">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="ddStep1Panel" aria-expanded="true">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Step 1 · Pick stock(s) &amp; generate prompt</span>
+              <span id="ddStep1Status" class="setting-hint">1–3 stocks in one prompt, or 4+ in batches of 3</span>
+            </span>
+            <span class="collapsible-action-hint">Hide</span>
+          </button>
 
-            <button id="addDeepDiveBatchBtn" type="button" class="btn btn-ghost">
-              + Add to batch
-            </button>
+          <div class="collapsible-body">
+            <form id="deepDiveForm" style="display: flex; flex-direction: column; gap: 14px;">
+              <div class="controls-row">
+                <div class="field" style="flex: 1; min-width: 210px;">
+                  <label class="field-label" for="deepDiveTicker">Stock ticker (or comma-separated list)</label>
+                  <input
+                    id="deepDiveTicker"
+                    type="text"
+                    class="mono ticker-input"
+                    style="max-width: 320px;"
+                    placeholder="e.g. CPRT or CPRT, NFLX, DXCM"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
 
-            <button id="runDeepDiveBtn" type="submit" class="btn btn-primary" data-run-trigger>
-              Generate &amp; copy prompt
-            </button>
+                <button id="addDeepDiveBatchBtn" type="button" class="btn btn-ghost">
+                  + Add to batch
+                </button>
+
+                <button id="runDeepDiveBtn" type="submit" class="btn btn-primary" data-run-trigger>
+                  Generate &amp; copy prompt
+                </button>
+              </div>
+
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                <span id="ddBatchHint" class="batch-hint">Research 1–3 stocks in one prompt, or add 4+ to run streamlined batches of 3 automatically.</span>
+              </div>
+
+              <div id="ddBatchWrap" class="dd-batch-wrap">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                  <div id="ddBatchChips" class="ticker-chip-tray"></div>
+                  <button id="ddBatchClearBtn" type="button" class="btn btn-ghost btn-sm">Clear list</button>
+                </div>
+              </div>
+            </form>
           </div>
-
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-            <span id="ddBatchHint" class="batch-hint">Research 1 stock or batch multiple at once — sweet spot is 2–3 companies per prompt for full depth.</span>
-          </div>
-
-          <div id="ddBatchWrap" class="dd-batch-wrap">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-              <div id="ddBatchChips" class="ticker-chip-tray"></div>
-              <button id="ddBatchClearBtn" type="button" class="btn btn-ghost btn-sm">Clear list</button>
-            </div>
-          </div>
-        </form>
+        </div>
 
         <!-- Deep-Dive Progress Host -->
         <div id="analyzeProgressHost"></div>
+
+        <!-- Streamlined Batches-of-3 Guided Copy-Paste Queue -->
+        <div id="ddQueuePanel" class="panel dd-queue-panel"></div>
 
         <!-- Multi-Report Saved Handoff Banner -->
         <div id="ddBatchSavedBar" class="handoff-bar">
@@ -317,39 +391,59 @@
           <button id="ddBatchCompareBtn" type="button" class="btn btn-gold btn-sm">Compare these stocks →</button>
         </div>
 
-        <!-- Paste AI Deep-Dive Result -->
-        <div class="panel panel-gold">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">View AI deep-dive report</h3>
-              <span class="setting-hint">Copy Gemini's JSON response and view the formatted report cleanly right inside Stonks.</span>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="ddClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
-              <button id="ddManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
-            </div>
-          </div>
+        <!-- Step 2: Paste AI Deep-Dive Result (Collapsed until prompt is generated or user expands) -->
+        <div id="ddPastePanel" class="panel panel-gold collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="ddPastePanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Step 2 · View AI deep-dive report</span>
+              <span class="setting-hint">Expand after copying Gemini's JSON response</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
 
-          <div id="ddPasteBox" class="paste-area">
-            <textarea id="ddTextarea" class="json-input" placeholder='Paste Gemini&#39;s JSON response here...'></textarea>
-            <div style="display: flex; justify-content: flex-end; gap: 8px;">
-              <button id="ddRenderBtn" type="button" class="btn btn-primary btn-sm">Render &amp; save report</button>
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">Copy Gemini's JSON response and view the formatted report cleanly right inside Stonks.</span>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="ddClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
+                <button id="ddManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
+              </div>
+            </div>
+
+            <div id="ddPasteBox" class="paste-area">
+              <textarea id="ddTextarea" class="json-input" placeholder='Paste Gemini&#39;s JSON response here...'></textarea>
+              <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button id="ddRenderBtn" type="button" class="btn btn-primary btn-sm">Render &amp; save report</button>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Saved Deep-Dive Research Library -->
-        <div id="savedReportsPanel" class="panel" style="display: none;">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Saved research library</h3>
-              <span class="setting-hint">Previously rendered deep-dive reports stored locally</span>
+        <!-- Saved Deep-Dive Research Library (Collapsed by default) -->
+        <div id="savedReportsPanel" class="panel collapsible-panel" style="display: none;">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="savedReportsPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Saved research library</span>
+              <span id="savedReportsCountPill" class="count-pill mono">0 reports</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">Previously rendered deep-dive reports stored locally</span>
+              </div>
+              <button id="libraryCompareBtn" type="button" class="btn btn-gold btn-sm" data-nav="compare" style="display: none;">
+                Compare stocks →
+              </button>
             </div>
-            <button id="libraryCompareBtn" type="button" class="btn btn-gold btn-sm" data-nav="compare" style="display: none;">
-              Compare stocks →
-            </button>
+            <div id="savedReportsList" class="library-grid"></div>
           </div>
-          <div id="savedReportsList" class="library-grid"></div>
         </div>
 
         <!-- Clean progressive handoff to Set Target Price -->
@@ -376,78 +470,106 @@
         </div>
 
         <!-- Step 1: Select Saved Deep-Dive Finalists -->
-        <div class="panel">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Select finalists to compare</h3>
+        <div id="cmpStep1Panel" class="panel collapsible-panel open">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="cmpStep1Panel" aria-expanded="true">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Step 1 · Select finalists to compare</span>
               <span id="compareSelectionHint" class="setting-hint">Pick at least 2 saved deep-dive reports</span>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="compareSelectAllBtn" type="button" class="btn btn-ghost btn-sm">Select all</button>
-              <button id="compareClearSelBtn" type="button" class="btn btn-ghost btn-sm">Clear</button>
-            </div>
-          </div>
+            </span>
+            <span class="collapsible-action-hint">Hide</span>
+          </button>
 
-          <div id="comparePickerGrid" class="compare-pick-grid"></div>
-
-          <div id="compareEmptyHint" class="handoff-bar" style="display: none;">
-            <span id="compareEmptyText" class="handoff-text">Save at least 2 deep-dive reports first so you can compare them head-to-head.</span>
-            <button type="button" class="btn btn-primary btn-sm" data-nav="analyze">Go to deep-dive →</button>
-          </div>
-
-          <div class="compare-actions-bar">
-            <div class="field">
-              <div class="field-label-row">
-                <span class="field-label">Decision focus</span>
-                <span class="info-tip-wrap">
-                  <button type="button" class="info-tip-btn" aria-label="About decision focus options" aria-describedby="focusTipPopover">i</button>
-                  <div id="focusTipPopover" class="info-tip-popover" role="tooltip">
-                    <div class="info-tip-title">How each decision focus guides the AI verdict</div>
-                    <ul class="info-tip-list">
-                      <li><strong>Balanced:</strong> Optimizes for the best risk-adjusted 5-year compounding, weighing upside, margin of safety, moat durability, and downside protection together.</li>
-                      <li><strong>Max 5Y upside:</strong> Prioritizes the highest realistic 5-year return and per-share growth potential, while still flagging valuation or thesis-break risks.</li>
-                      <li><strong>Lowest risk:</strong> Favors capital preservation — strong balance sheet, predictable earnings, and smaller drawdowns over chasing higher upside.</li>
-                      <li><strong>Split vs. single:</strong> Explicitly tests whether putting 100% into the #1 pick beats splitting capital across 2+ uncorrelated finalists.</li>
-                    </ul>
-                  </div>
-                </span>
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">Choose the saved deep-dive reports you want to pit head-to-head.</span>
               </div>
-              <div class="pill-group" id="compareFocusGroup" role="group" aria-label="Decision focus">
-                <button type="button" class="pill-opt active" data-focus="balanced">Balanced</button>
-                <button type="button" class="pill-opt" data-focus="upside">Max 5Y upside</button>
-                <button type="button" class="pill-opt" data-focus="safety">Lowest risk</button>
-                <button type="button" class="pill-opt" data-focus="portfolio">Split vs. single</button>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="compareSelectAllBtn" type="button" class="btn btn-ghost btn-sm">Select all</button>
+                <button id="compareClearSelBtn" type="button" class="btn btn-ghost btn-sm">Clear</button>
               </div>
             </div>
 
-            <button id="generateCompareBtn" type="button" class="btn btn-primary" disabled>
-              Generate &amp; copy comparison prompt
-            </button>
-          </div>
+            <div id="comparePickerGrid" class="compare-pick-grid"></div>
 
-          <div id="compareCopiedBar" class="handoff-bar">
-            <span id="compareCopiedText" class="handoff-text">Comparison prompt copied to your clipboard — paste into Gemini, then bring the response back below.</span>
-            <button id="compareRecopyBtn" type="button" class="btn btn-gold btn-sm">Copy prompt again</button>
+            <div id="compareEmptyHint" class="handoff-bar" style="display: none;">
+              <span id="compareEmptyText" class="handoff-text">Save at least 2 deep-dive reports first so you can compare them head-to-head.</span>
+              <button type="button" class="btn btn-primary btn-sm" data-nav="analyze">Go to deep-dive →</button>
+            </div>
+
+            <div class="compare-actions-bar">
+              <div class="field">
+                <div class="field-label-row">
+                  <span class="field-label">Decision focus</span>
+                  <span class="info-tip-wrap">
+                    <button type="button" class="info-tip-btn" aria-label="About decision focus options" aria-describedby="focusTipPopover">i</button>
+                    <div id="focusTipPopover" class="info-tip-popover" role="tooltip">
+                      <div class="info-tip-title">How each decision focus guides the AI verdict</div>
+                      <ul class="info-tip-list">
+                        <li><strong>Balanced:</strong> Optimizes for the best risk-adjusted 5-year compounding, weighing upside, margin of safety, moat durability, and downside protection together.</li>
+                        <li><strong>Max 5Y upside:</strong> Prioritizes the highest realistic 5-year return and per-share growth potential, while still flagging valuation or thesis-break risks.</li>
+                        <li><strong>Lowest risk:</strong> Favors capital preservation — strong balance sheet, predictable earnings, and smaller drawdowns over chasing higher upside.</li>
+                        <li><strong>Split vs. single:</strong> Explicitly tests whether putting 100% into the #1 pick beats splitting capital across 2+ uncorrelated finalists.</li>
+                      </ul>
+                    </div>
+                  </span>
+                </div>
+                <div class="pill-group" id="compareFocusGroup" role="group" aria-label="Decision focus">
+                  <button type="button" class="pill-opt active" data-focus="balanced">Balanced</button>
+                  <button type="button" class="pill-opt" data-focus="upside">Max 5Y upside</button>
+                  <button type="button" class="pill-opt" data-focus="safety">Lowest risk</button>
+                  <button type="button" class="pill-opt" data-focus="portfolio">Split vs. single</button>
+                </div>
+              </div>
+
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="generateAlertsPromptBtn" type="button" class="btn btn-gold" disabled title="Copy an AI prompt that creates an importable Stonks alerts JSON file (under each stock's suggested buy price)">
+                  Copy alerts file prompt
+                </button>
+                <button id="generateCompareBtn" type="button" class="btn btn-primary" disabled>
+                  Generate &amp; copy comparison prompt
+                </button>
+              </div>
+            </div>
+
+            <div id="compareCopiedBar" class="handoff-bar">
+              <span id="compareCopiedText" class="handoff-text">Comparison prompt copied to your clipboard — paste into Gemini, then bring the response back below.</span>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="compareOpenImportBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">Open Watchlist Import →</button>
+                <button id="compareRecopyBtn" type="button" class="btn btn-gold btn-sm">Copy prompt again</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Step 2: Paste Gemini's Comparison Verdict -->
-        <div class="panel panel-gold">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">View comparison verdict</h3>
-              <span class="setting-hint">Copy Gemini's JSON response and display the upside, risk, and tradeoff breakdown right here.</span>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="cmpClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
-              <button id="cmpManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
-            </div>
-          </div>
+        <!-- Step 2: Paste Gemini's Comparison Verdict (Collapsed until prompt is copied or user expands) -->
+        <div id="cmpPastePanel" class="panel panel-gold collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="cmpPastePanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Step 2 · View comparison verdict</span>
+              <span class="setting-hint">Expand after copying Gemini's comparison JSON</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
 
-          <div id="cmpPasteBox" class="paste-area">
-            <textarea id="cmpTextarea" class="json-input" placeholder='Paste Gemini&#39;s comparison JSON response here...'></textarea>
-            <div style="display: flex; justify-content: flex-end; gap: 8px;">
-              <button id="cmpRenderBtn" type="button" class="btn btn-primary btn-sm">Display comparison</button>
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">Copy Gemini's JSON response and display the upside, risk, and tradeoff breakdown right here.</span>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="cmpClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
+                <button id="cmpManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
+              </div>
+            </div>
+
+            <div id="cmpPasteBox" class="paste-area">
+              <textarea id="cmpTextarea" class="json-input" placeholder='Paste Gemini&#39;s comparison JSON response here...'></textarea>
+              <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button id="cmpRenderBtn" type="button" class="btn btn-primary btn-sm">Display comparison</button>
+              </div>
             </div>
           </div>
         </div>
@@ -455,15 +577,21 @@
         <!-- Rendered Comparison Dashboard -->
         <div id="compareResultHost" style="display: none; flex-direction: column; gap: 14px;"></div>
 
-        <!-- Saved Past Comparisons -->
-        <div id="savedComparisonsPanel" class="panel" style="display: none;">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Saved comparisons</h3>
-              <span class="setting-hint">Previous head-to-head verdicts stored locally</span>
-            </div>
+        <!-- Saved Past Comparisons (Collapsed by default) -->
+        <div id="savedComparisonsPanel" class="panel collapsible-panel" style="display: none;">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="savedComparisonsPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Saved comparisons</span>
+              <span id="savedComparisonsCountPill" class="count-pill mono">0 verdicts</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <span class="setting-hint">Previous head-to-head verdicts stored locally</span>
+            <div id="savedComparisonsList" class="library-grid"></div>
           </div>
-          <div id="savedComparisonsList" class="library-grid"></div>
         </div>
       </div>
     </section>
@@ -904,13 +1032,13 @@
          VIEW 5: SETTINGS
          ====================================================== -->
     <section id="view-settings" class="view" aria-labelledby="settingsTitle">
-      <form id="settingsForm" class="subview-wrap wide">
+      <form id="settingsForm" class="subview-wrap wide" novalidate>
         <div class="subview-head">
           <div>
             <div class="subview-kicker">Configuration</div>
             <h2 id="settingsTitle" class="subview-title">Settings</h2>
             <p class="subview-desc">
-              Tune your market scanner cutoffs, live pulse alert thresholds, and scan-completion notifications. Changes apply to both the app and automated daily checks.
+              Expand any section below to adjust scanner cutoffs, alert thresholds, scheduling, notifications, backups, or app updates.
             </p>
           </div>
           <div style="display: flex; gap: 8px; align-items: center;">
@@ -920,232 +1048,292 @@
         </div>
 
         <!-- Scanner Thresholds -->
-        <div class="panel">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Market scanner cutoffs</h3>
-              <span class="setting-hint">Quantitative requirements a company must meet to pass Stage 1</span>
-            </div>
-            <button id="resetScannerBtn" type="button" class="btn btn-ghost btn-sm">Reset scanner to default</button>
-          </div>
+        <div id="settingsScannerPanel" class="panel collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="settingsScannerPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Market scanner cutoffs</span>
+              <span id="settingsScannerSummary" class="setting-hint">Stage 1 quantitative requirements</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
 
-          <div class="settings-grid">
-            <div class="field">
-              <label class="field-label" for="setMinRoic">Min ROIC (%)</label>
-              <input id="setMinRoic" type="number" step="any" class="mono" required>
-              <span class="setting-hint">Default: 12.0%</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setMinOeYield">Min owner earnings yield (%)</label>
-              <input id="setMinOeYield" type="number" step="any" class="mono" required>
-              <span class="setting-hint">Default: 4.0%</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setMaxNetDebt">Max net debt / owner earnings (×)</label>
-              <input id="setMaxNetDebt" type="number" step="any" class="mono" required>
-              <span class="setting-hint">Default: 3.0×</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setMinRevGrowth">Min 1Y revenue growth (%)</label>
-              <input id="setMinRevGrowth" type="number" step="any" class="mono" required>
-              <span class="setting-hint">Default: 0.0%</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setMaxDilution">Max 1Y share dilution (%)</label>
-              <input id="setMaxDilution" type="number" step="any" class="mono" required>
-              <span class="setting-hint">Default: +2.0%</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setMaxSbc">Max SBC / operating cash flow (%)</label>
-              <input id="setMaxSbc" type="number" step="any" class="mono" required>
-              <span class="setting-hint">Default: 20.0%</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setCacheTtlDays">Fundamentals cache (days)</label>
-              <div style="display: flex; gap: 8px; align-items: center;">
-                <input id="setCacheTtlDays" type="number" step="1" min="0" class="mono" style="flex: 1;" required>
-                <button id="clearCacheBtn" type="button" class="btn btn-ghost btn-sm">Clear cache</button>
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">Quantitative requirements a company must meet to pass Stage 1</span>
               </div>
-              <span id="cacheStatusHint" class="setting-hint">Default: 7 days (0 disables caching)</span>
+              <button id="resetScannerBtn" type="button" class="btn btn-ghost btn-sm">Reset scanner to default</button>
             </div>
-          </div>
 
-          <div class="settings-toggles" style="margin-top: 10px;">
-            <label class="toggle-switch" for="setExcludeFinancials">
-              <input id="setExcludeFinancials" type="checkbox" checked>
-              <span class="toggle-track"><span class="toggle-thumb"></span></span>
-              <span class="toggle-text">Exclude Financial Services &amp; REITs (recommended — ROIC/OE distorts banks, insurers &amp; REITs)</span>
-            </label>
-          </div>
-        </div>
+            <div class="settings-grid">
+              <div class="field">
+                <label class="field-label" for="setMinRoic">Min ROIC (%)</label>
+                <input id="setMinRoic" type="number" step="any" class="mono" required>
+                <span class="setting-hint">Default: 12.0%</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setMinOeYield">Min owner earnings yield (%)</label>
+                <input id="setMinOeYield" type="number" step="any" class="mono" required>
+                <span class="setting-hint">Default: 4.0%</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setMaxNetDebt">Max net debt / owner earnings (×)</label>
+                <input id="setMaxNetDebt" type="number" step="any" class="mono" required>
+                <span class="setting-hint">Default: 3.0×</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setMinRevGrowth">Min 1Y revenue growth (%)</label>
+                <input id="setMinRevGrowth" type="number" step="any" class="mono" required>
+                <span class="setting-hint">Default: 0.0%</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setMaxDilution">Max 1Y share dilution (%)</label>
+                <input id="setMaxDilution" type="number" step="any" class="mono" required>
+                <span class="setting-hint">Default: +2.0%</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setMaxSbc">Max SBC / operating cash flow (%)</label>
+                <input id="setMaxSbc" type="number" step="any" class="mono" required>
+                <span class="setting-hint">Default: 20.0%</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setCacheTtlDays">Fundamentals cache (days)</label>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <input id="setCacheTtlDays" type="number" step="1" min="0" class="mono" style="flex: 1;" required>
+                  <button id="clearCacheBtn" type="button" class="btn btn-ghost btn-sm">Clear cache</button>
+                </div>
+                <span id="cacheStatusHint" class="setting-hint">Default: 7 days (0 disables caching)</span>
+              </div>
+            </div>
 
-        <!-- Alerts & Live Pulse Thresholds -->
-        <div class="panel panel-gold">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Market &amp; alert thresholds</h3>
-              <span class="setting-hint">S&amp;P 500 drop triggers, Fear &amp; Greed alerts, and notification cooldowns</span>
-            </div>
-            <button id="resetAlertsBtn" type="button" class="btn btn-ghost btn-sm">Reset alerts to default</button>
-          </div>
-
-          <div class="settings-grid">
-            <div class="field">
-              <label class="field-label" for="setSp1d">S&amp;P 500 1-day drop ≥ (%)</label>
-              <input id="setSp1d" type="number" step="any" min="0.1" class="mono" required>
-              <span class="setting-hint">Default: 2.0% drop (≤ −2.0%)</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setSp1w">S&amp;P 500 1-week drop ≥ (%)</label>
-              <input id="setSp1w" type="number" step="any" min="0.1" class="mono" required>
-              <span class="setting-hint">Default: 3.0% drop (≤ −3.0%)</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setSp1m">S&amp;P 500 1-month drop ≥ (%)</label>
-              <input id="setSp1m" type="number" step="any" min="0.1" class="mono" required>
-              <span class="setting-hint">Default: 5.0% drop (≤ −5.0%)</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setSp1wCd">1-week alert cooldown (days)</label>
-              <input id="setSp1wCd" type="number" step="1" min="0" class="mono" required>
-              <span class="setting-hint">Default: 7 days</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setSp1mCd">1-month alert cooldown (days)</label>
-              <input id="setSp1mCd" type="number" step="1" min="0" class="mono" required>
-              <span class="setting-hint">Default: 30 days</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setWatchCd">Watchlist target cooldown (days)</label>
-              <input id="setWatchCd" type="number" step="1" min="0" class="mono" required>
-              <span class="setting-hint">Default: 7 days (resets on recovery)</span>
-            </div>
-          </div>
-
-          <div class="settings-toggles">
-            <label class="toggle-switch" for="setEnableFg">
-              <input id="setEnableFg" type="checkbox">
-              <span class="toggle-track"><span class="toggle-thumb"></span></span>
-              <span class="toggle-text">Alert when CNN Fear &amp; Greed enters Fear / Extreme fear</span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Automatic Background Market Scan -->
-        <div class="panel">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Automatic background scan</h3>
-              <span id="autoScanStatusHint" class="setting-hint">Runs automatically in the background via Windows Task Scheduler (Stock Alert Bot) and shows a Windows notification when done</span>
-            </div>
-            <button id="resetAutoScanBtn" type="button" class="btn btn-ghost btn-sm">Reset auto-scan to default</button>
-          </div>
-
-          <div class="settings-toggles">
-            <label class="toggle-switch" for="setAutoScanEnabled">
-              <input id="setAutoScanEnabled" type="checkbox">
-              <span class="toggle-track"><span class="toggle-thumb"></span></span>
-              <span class="toggle-text">Automatically scan the market on a schedule</span>
-            </label>
-          </div>
-
-          <div class="settings-grid">
-            <div class="field">
-              <label class="field-label" for="setAutoScanDays">Scan every (days)</label>
-              <input id="setAutoScanDays" type="number" step="1" min="1" class="mono" required>
-              <span class="setting-hint">Default: every 30 days</span>
-            </div>
-            <div class="field">
-              <label class="field-label" for="setAutoScanRegion">Market region</label>
-              <select id="setAutoScanRegion">
-                <option value="all">World ETF</option>
-                <option value="us">US</option>
-                <option value="eu">EU</option>
-                <option value="jp">Japan</option>
-                <option value="asia">Asia</option>
-                <option value="sa">South America</option>
-              </select>
-              <span class="setting-hint">Default: World ETF</span>
-            </div>
-            <div class="field" style="justify-content: center;">
-              <span class="field-label">Dividends</span>
-              <label class="toggle-switch" for="setAutoScanDivs">
-                <input id="setAutoScanDivs" type="checkbox">
+            <div class="settings-toggles" style="margin-top: 10px;">
+              <label class="toggle-switch" for="setExcludeFinancials">
+                <input id="setExcludeFinancials" type="checkbox" checked>
                 <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                <span id="setAutoScanDivsLabel" class="toggle-text">Exclude dividends</span>
+                <span class="toggle-text">Exclude Financial Services &amp; REITs (recommended — ROIC/OE distorts banks, insurers &amp; REITs)</span>
               </label>
             </div>
           </div>
         </div>
 
+        <!-- Alerts & Live Pulse Thresholds -->
+        <div id="settingsAlertsPanel" class="panel panel-gold collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="settingsAlertsPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Market &amp; alert thresholds</span>
+              <span id="settingsAlertsSummary" class="setting-hint">S&amp;P 500 drawdowns, Fear &amp; Greed &amp; cooldowns</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">S&amp;P 500 drop triggers, Fear &amp; Greed alerts, and notification cooldowns</span>
+              </div>
+              <button id="resetAlertsBtn" type="button" class="btn btn-ghost btn-sm">Reset alerts to default</button>
+            </div>
+
+            <div class="settings-grid">
+              <div class="field">
+                <label class="field-label" for="setSp1d">S&amp;P 500 1-day drop ≥ (%)</label>
+                <input id="setSp1d" type="number" step="any" min="0.1" class="mono" required>
+                <span class="setting-hint">Default: 2.0% drop (≤ −2.0%)</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setSp1w">S&amp;P 500 1-week drop ≥ (%)</label>
+                <input id="setSp1w" type="number" step="any" min="0.1" class="mono" required>
+                <span class="setting-hint">Default: 3.0% drop (≤ −3.0%)</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setSp1m">S&amp;P 500 1-month drop ≥ (%)</label>
+                <input id="setSp1m" type="number" step="any" min="0.1" class="mono" required>
+                <span class="setting-hint">Default: 5.0% drop (≤ −5.0%)</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setSp1wCd">1-week alert cooldown (days)</label>
+                <input id="setSp1wCd" type="number" step="1" min="0" class="mono" required>
+                <span class="setting-hint">Default: 7 days</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setSp1mCd">1-month alert cooldown (days)</label>
+                <input id="setSp1mCd" type="number" step="1" min="0" class="mono" required>
+                <span class="setting-hint">Default: 30 days</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setWatchCd">Watchlist target cooldown (days)</label>
+                <input id="setWatchCd" type="number" step="1" min="0" class="mono" required>
+                <span class="setting-hint">Default: 7 days (resets on recovery)</span>
+              </div>
+            </div>
+
+            <div class="settings-toggles">
+              <label class="toggle-switch" for="setEnableFg">
+                <input id="setEnableFg" type="checkbox">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span class="toggle-text">Alert when CNN Fear &amp; Greed enters Fear / Extreme fear</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Automatic Background Market Scan -->
+        <div id="settingsAutoScanPanel" class="panel collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="settingsAutoScanPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Automatic background scan</span>
+              <span id="settingsAutoScanSummary" class="setting-hint">Scheduled market scan</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span id="autoScanStatusHint" class="setting-hint">Runs automatically in the background via Windows Task Scheduler (Stock Alert Bot) and shows a Windows notification when done</span>
+              </div>
+              <button id="resetAutoScanBtn" type="button" class="btn btn-ghost btn-sm">Reset auto-scan to default</button>
+            </div>
+
+            <div class="settings-toggles">
+              <label class="toggle-switch" for="setAutoScanEnabled">
+                <input id="setAutoScanEnabled" type="checkbox">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span class="toggle-text">Automatically scan the market on a schedule</span>
+              </label>
+            </div>
+
+            <div class="settings-grid">
+              <div class="field">
+                <label class="field-label" for="setAutoScanDays">Scan every (days)</label>
+                <input id="setAutoScanDays" type="number" step="1" min="1" class="mono" required>
+                <span class="setting-hint">Default: every 30 days</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="setAutoScanRegion">Market region</label>
+                <select id="setAutoScanRegion">
+                  <option value="all">World ETF</option>
+                  <option value="us">US</option>
+                  <option value="eu">EU</option>
+                  <option value="jp">Japan</option>
+                  <option value="asia">Asia</option>
+                  <option value="sa">South America</option>
+                </select>
+                <span class="setting-hint">Default: World ETF</span>
+              </div>
+              <div class="field" style="justify-content: center;">
+                <span class="field-label">Dividends</span>
+                <label class="toggle-switch" for="setAutoScanDivs">
+                  <input id="setAutoScanDivs" type="checkbox">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  <span id="setAutoScanDivsLabel" class="toggle-text">Exclude dividends</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Notifications & Discord -->
-        <div class="panel">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Notifications &amp; Discord</h3>
-              <span class="setting-hint">App chimes, Windows popups, and optional Discord alerts</span>
+        <div id="settingsNotifPanel" class="panel collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="settingsNotifPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Notifications &amp; Discord</span>
+              <span id="settingsNotifSummary" class="setting-hint">Chimes, Windows alerts &amp; Discord webhook</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">App chimes, Windows popups, and optional Discord alerts</span>
+              </div>
+              <button id="testSoundBtn" type="button" class="btn btn-ghost btn-sm">♪ Test sound</button>
             </div>
-            <button id="testSoundBtn" type="button" class="btn btn-ghost btn-sm">♪ Test sound</button>
-          </div>
 
-          <div class="settings-toggles">
-            <label class="toggle-switch" for="setSoundDone">
-              <input id="setSoundDone" type="checkbox">
-              <span class="toggle-track"><span class="toggle-thumb"></span></span>
-              <span class="toggle-text">Play completion chime in app</span>
-            </label>
+            <div class="settings-toggles">
+              <label class="toggle-switch" for="setSoundDone">
+                <input id="setSoundDone" type="checkbox">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span class="toggle-text">Play completion chime in app</span>
+              </label>
 
-            <label class="toggle-switch" for="setWinNotifyDone">
-              <input id="setWinNotifyDone" type="checkbox">
-              <span class="toggle-track"><span class="toggle-thumb"></span></span>
-              <span class="toggle-text">Show Windows desktop notification</span>
-            </label>
-          </div>
-
-          <div class="field" style="margin-top: 4px;">
-            <label class="field-label" for="setDiscordWebhook">Discord webhook URL (optional)</label>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <input
-                id="setDiscordWebhook"
-                type="url"
-                class="mono"
-                style="flex: 1; min-width: 240px;"
-                placeholder="https://discord.com/api/webhooks/... (leave blank to disable)"
-                autocomplete="off"
-                spellcheck="false"
-              >
-              <button id="testWebhookBtn" type="button" class="btn btn-ghost btn-sm">Test webhook</button>
+              <label class="toggle-switch" for="setWinNotifyDone">
+                <input id="setWinNotifyDone" type="checkbox">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span class="toggle-text">Show Windows desktop notification</span>
+              </label>
             </div>
-            <span class="setting-hint">Used for daily S&amp;P 500, Fear &amp; Greed, and price target alerts. Optional — leave blank to skip Discord.</span>
+
+            <div class="field" style="margin-top: 4px;">
+              <label class="field-label" for="setDiscordWebhook">Discord webhook URL (optional)</label>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <input
+                  id="setDiscordWebhook"
+                  type="url"
+                  class="mono"
+                  style="flex: 1; min-width: 240px;"
+                  placeholder="https://discord.com/api/webhooks/... (leave blank to disable)"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button id="testWebhookBtn" type="button" class="btn btn-ghost btn-sm">Test webhook</button>
+              </div>
+              <span class="setting-hint">Used for daily S&amp;P 500, Fear &amp; Greed, and price target alerts. Optional — leave blank to skip Discord.</span>
+            </div>
           </div>
         </div>
 
         <!-- Backup & Restore -->
-        <div class="panel">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">Backup &amp; restore</h3>
-              <span class="setting-hint">Export or restore your settings, watchlist, Stage 2 shortlist, deep-dive reports, and comparisons as a single JSON file.</span>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="exportBackupBtn" type="button" class="btn btn-ghost btn-sm">Export backup JSON</button>
-              <button id="importBackupBtn" type="button" class="btn btn-gold btn-sm">Import backup JSON</button>
-              <input id="importBackupFile" type="file" accept=".json,application/json" style="display: none;">
+        <div id="settingsBackupPanel" class="panel collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="settingsBackupPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">Backup &amp; restore</span>
+              <span class="setting-hint">Export or restore all data as one JSON file</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <span class="setting-hint">Export or restore your settings, watchlist, Stage 2 shortlist, deep-dive reports, and comparisons as a single JSON file.</span>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="exportBackupBtn" type="button" class="btn btn-ghost btn-sm">Export backup JSON</button>
+                <button id="importBackupBtn" type="button" class="btn btn-gold btn-sm">Import backup JSON</button>
+                <input id="importBackupFile" type="file" accept=".json,application/json" style="display: none;">
+              </div>
             </div>
           </div>
         </div>
 
         <!-- App Updates -->
-        <div id="updatesPanel" class="panel panel-gold">
-          <div class="settings-panel-head">
-            <div>
-              <h3 class="help-section-title">App updates</h3>
-              <div id="updateStatusText" class="setting-hint">Checking GitHub for updates...</div>
-              <div id="updateMetaHint" class="setting-hint" style="margin-top: 2px;">Your watchlist, settings, and reports are always preserved.</div>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="checkUpdateBtn" type="button" class="btn btn-ghost btn-sm">↻ Check for updates</button>
-              <button id="applyUpdateBtn" type="button" class="btn btn-gold btn-sm" style="display: none;">↑ Update &amp; restart</button>
+        <div id="updatesPanel" class="panel panel-gold collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="updatesPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="help-section-title">App updates</span>
+              <span id="updateSummaryBadge" class="setting-hint">Checking GitHub...</span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="settings-panel-head">
+              <div>
+                <div id="updateStatusText" class="setting-hint">Checking GitHub for updates...</div>
+                <div id="updateMetaHint" class="setting-hint" style="margin-top: 2px;">Your watchlist, settings, and reports are always preserved.</div>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="checkUpdateBtn" type="button" class="btn btn-ghost btn-sm">↻ Check for updates</button>
+                <button id="applyUpdateBtn" type="button" class="btn btn-gold btn-sm" style="display: none;">↑ Update &amp; restart</button>
+              </div>
             </div>
           </div>
         </div>

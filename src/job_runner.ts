@@ -12,6 +12,7 @@ import {
   getStage2OutputPath,
   loadSettings,
   regionDisplay,
+  regionShortLabel,
 } from "./config.ts";
 import { killProcessTree, sendWindowsNotification } from "./platform.ts";
 import type { AlertDirection } from "./alerts_store.ts";
@@ -326,7 +327,7 @@ export function createJobManager(opts: {
           passedCompanies: [],
           skippedTickers: [],
           metrics: [
-            { label: "Market", value: (job.meta.region ?? "all").toUpperCase() },
+            { label: "Market", value: regionShortLabel(job.meta.region) },
             { label: "Scanned", value: `0 / ${job.scanTotal}` },
             { label: "Passed", value: "0", tone: "good" },
             { label: "Skipped (no data)", value: "0" },
@@ -341,12 +342,12 @@ export function createJobManager(opts: {
           job.livePassedCompanies.push(c);
           job.scanPassed = Math.max(job.scanPassed, job.livePassedCompanies.length);
           updateProgress({
-            detail: `Match found: ${c.symbol}${c.name ? ` (${c.name})` : ""} — continuing scan...`,
+            detail: `${job.scanPassed} ${job.scanPassed === 1 ? "company has" : "companies have"} passed Stage 1 so far — continuing scan...`,
             passedCount: job.scanPassed,
             passedCompanies: job.livePassedCompanies.slice(),
             skippedTickers: job.skippedTickers.slice(),
             metrics: [
-              { label: "Market", value: (job.meta.region ?? "all").toUpperCase() },
+              { label: "Market", value: regionShortLabel(job.meta.region) },
               {
                 label: "Scanned",
                 value:
@@ -388,7 +389,7 @@ export function createJobManager(opts: {
           passedCompanies: job.livePassedCompanies.slice(),
           skippedTickers: job.skippedTickers.slice(),
           metrics: [
-            { label: "Market", value: (job.meta.region ?? "all").toUpperCase() },
+            { label: "Market", value: regionShortLabel(job.meta.region) },
             { label: "Scanned", value: `${job.scanCurrent} / ${job.scanTotal}` },
             {
               label: "Passed",
@@ -437,7 +438,7 @@ export function createJobManager(opts: {
           passedCount: job.scanPassed,
           skippedTickers: job.skippedTickers.slice(),
           metrics: [
-            { label: "Market", value: (job.meta.region ?? "all").toUpperCase() },
+            { label: "Market", value: regionShortLabel(job.meta.region) },
             {
               label: "Scanned",
               value: job.scanTotal > 0 ? `${job.scanTotal} / ${job.scanTotal}` : "Done",
@@ -562,16 +563,16 @@ export function createJobManager(opts: {
       if (job.scanPassed === 0 && job.livePassedCompanies.length === 0) {
         return {
           text: "",
-          buttonLabel: "Copy prompt & survivors",
+          buttonLabel: "Copy Stage 2 prompt",
           meta: `0 passed · ${regionDisplay(job.meta.region)}`,
           passedCompanies: [] as PassedCompany[],
           passedCount: 0,
           checkedAlerts: [] as CheckedAlertItem[],
-          headline: "Scan complete — 0 companies passed",
+          headline: "Stage 1 scan complete — 0 companies passed",
           detail:
             "No companies met every threshold, so nothing was copied to your clipboard or saved to a file.",
           metrics: [
-            { label: "Market", value: (job.meta.region ?? "all").toUpperCase() },
+            { label: "Market", value: regionShortLabel(job.meta.region) },
             {
               label: "Scanned",
               value: job.scanTotal > 0 ? String(job.scanTotal) : "All",
@@ -597,20 +598,20 @@ export function createJobManager(opts: {
       const passedCount = passedCompanies.length || job.scanPassed;
       const modeNote =
         job.meta.mode === "file"
-          ? "Saved to your Desktop. Click Copy prompt & survivors anytime to paste into Gemini."
-          : "Copied to your clipboard — paste directly into Gemini, or click Copy prompt & survivors again anytime.";
+          ? "Stage 2 prompt saved to your Desktop. Click Copy Stage 2 prompt to paste into Gemini, then paste its JSON reply below to see surviving stocks."
+          : "Stage 2 prompt copied to your clipboard — paste it into Gemini, then paste its JSON reply into Stage 2 · AI shortlist below to see surviving stocks.";
 
       return {
         text,
-        buttonLabel: "Copy prompt & survivors",
-        meta: `${passedCount} passed · ${regionDisplay(job.meta.region)}`,
+        buttonLabel: "Copy Stage 2 prompt",
+        meta: `${passedCount} passed Stage 1 · ${regionDisplay(job.meta.region)}`,
         passedCompanies,
         passedCount,
         checkedAlerts: [] as CheckedAlertItem[],
-        headline: `Scan complete — ${passedCount} ${passedCount === 1 ? "company" : "companies"} passed`,
+        headline: `Stage 1 scan complete — ${passedCount} ${passedCount === 1 ? "company" : "companies"} passed`,
         detail: modeNote,
         metrics: [
-          { label: "Market", value: (job.meta.region ?? "all").toUpperCase() },
+          { label: "Market", value: regionShortLabel(job.meta.region) },
           {
             label: "Scanned",
             value: job.scanTotal > 0 ? String(job.scanTotal) : "All",
@@ -764,10 +765,7 @@ export function createJobManager(opts: {
     activeJob = job;
 
     if (action === "screen") {
-      const marketTag =
-        (meta.region ?? "all").toLowerCase() === "all"
-          ? "WORLD ETF"
-          : (meta.region ?? "all").toUpperCase();
+      const marketTag = regionShortLabel(meta.region);
       updateProgress({
         phase: "running",
         action,

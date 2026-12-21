@@ -680,15 +680,33 @@ export function filterAcwiByRegion(
   items: UniverseItem[],
   regionFilter: string
 ): UniverseItem[] {
-  const rf = regionFilter.toLowerCase();
-  if (rf === "all" || rf === "world") return items;
-  if (rf === "us") return items.filter((i) => i.region === "US");
-  if (rf === "eu") return items.filter((i) => i.region === "EU");
-  if (rf === "jp") return items.filter((i) => i.region === "JP");
-  if (rf === "asia")
-    return items.filter((i) => i.region === "ASIA" || i.region === "JP");
-  if (rf === "sa" || rf === "latam") return items.filter((i) => i.region === "SA");
-  return items;
+  const parts = String(regionFilter || "all")
+    .toLowerCase()
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.includes("all") || parts.includes("world")) {
+    return items;
+  }
+
+  const allowed = new Set<RegionCode>();
+  for (const rf of parts) {
+    if (rf === "us") allowed.add("US");
+    else if (rf === "eu") allowed.add("EU");
+    else if (rf === "jp") allowed.add("JP");
+    else if (rf === "asia") {
+      allowed.add("ASIA");
+      allowed.add("JP");
+    } else if (rf === "sa" || rf === "latam") {
+      allowed.add("SA");
+    } else if (rf === "other") {
+      allowed.add("CA");
+      allowed.add("AU");
+      allowed.add("EMEA");
+    }
+  }
+  if (allowed.size === 0) return items;
+  return items.filter((i) => allowed.has(i.region));
 }
 
 export function mergeUniverse(

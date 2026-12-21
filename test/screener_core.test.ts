@@ -338,17 +338,26 @@ describe("sector exclusion", () => {
 });
 
 describe("region filtering, stage 2 prompt, and fundamentals cache", () => {
-  it("filters ACWI items by region and merges without duplicates", () => {
+  it("filters ACWI items by single or multi-region selections and merges without duplicates", () => {
     const acwi = [
       { symbol: "AAPL", region: "US" as const },
       { symbol: "ASML.AS", region: "EU" as const },
       { symbol: "7203.T", region: "JP" as const },
       { symbol: "2330.TW", region: "ASIA" as const },
       { symbol: "WEGE3.SA", region: "SA" as const },
+      { symbol: "RY.TO", region: "CA" as const },
+      { symbol: "CBA.AX", region: "AU" as const },
+      { symbol: "NPN.JO", region: "EMEA" as const },
     ];
     assert.deepEqual(filterAcwiByRegion(acwi, "eu").map((x) => x.symbol), ["ASML.AS"]);
     assert.deepEqual(filterAcwiByRegion(acwi, "asia").map((x) => x.symbol), ["7203.T", "2330.TW"]);
     assert.deepEqual(filterAcwiByRegion(acwi, "sa").map((x) => x.symbol), ["WEGE3.SA"]);
+    assert.deepEqual(filterAcwiByRegion(acwi, "other").map((x) => x.symbol), ["RY.TO", "CBA.AX", "NPN.JO"]);
+    // World ETF minus EU & Asia
+    assert.deepEqual(
+      filterAcwiByRegion(acwi, "us,sa,other").map((x) => x.symbol),
+      ["AAPL", "WEGE3.SA", "RY.TO", "CBA.AX", "NPN.JO"]
+    );
     const merged = mergeUniverse(
       [{ symbol: "ASML.AS", region: "EU", name: "ASML Holding" }],
       [{ symbol: "asml.as", region: "EU" }, { symbol: "SAP.DE", region: "EU" }]

@@ -15,6 +15,7 @@ export const CHECKPOINT_FILE = resolve(DATA_DIR, "scan_checkpoint.json");
 export const REPORTS_DIR = resolve(DATA_DIR, "reports");
 export const STAGE2_FILE = resolve(REPORTS_DIR, "latest_stage2.json");
 export const SKIPPED_REPORT_FILE = resolve(REPORTS_DIR, "latest_scan_skipped.json");
+export const LAST_SCAN_RESULTS_FILE = resolve(REPORTS_DIR, "latest_scan_results.json");
 export const LATEST_STAGE2_PROMPT_FILE = resolve(REPORTS_DIR, "latest_stage2_prompt.md");
 export const LATEST_DEEP_DIVE_PROMPT_FILE = resolve(REPORTS_DIR, "latest_deep_dive_prompt.md");
 export const FUNDAMENTALS_CACHE_FILE = resolve(REPORTS_DIR, "fundamentals_cache.json");
@@ -32,8 +33,62 @@ export const SCRIPTS = {
   alerts: resolve(ROOT_DIR, "check_alerts.ts"),
 } as const;
 
-export const VALID_REGIONS = ["all", "us", "eu", "asia", "sa", "jp"] as const;
+export const SCAN_REGION_SLICES = ["us", "eu", "asia", "sa", "other"] as const;
+export const VALID_REGIONS = ["all", "us", "eu", "asia", "sa", "jp", "other"] as const;
 export type ValidRegion = (typeof VALID_REGIONS)[number];
+
+const REGION_ORDER = ["us", "eu", "asia", "jp", "sa", "other"] as const;
+
+export function parseRegionSelection(
+  input: unknown
+): { ok: true; canonical: string; regions: string[] } | { ok: false; error: string } {
+  const rawTokens: string[] = [];
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      for (const part of String(item ?? "").split(/[,\s;]+/)) {
+        if (part.trim()) rawTokens.push(part.trim().toLowerCase());
+      }
+    }
+  } else if (typeof input === "string") {
+    for (const part of input.split(/[,\s;]+/)) {
+      if (part.trim()) rawTokens.push(part.trim().toLowerCase());
+    }
+  } else if (input === undefined || input === null) {
+    return { ok: true, canonical: "all", regions: ["all"] };
+  }
+
+  if (rawTokens.length === 0) {
+    return { ok: false, error: "Select at least one market region to scan." };
+  }
+
+  const normalized = new Set<string>();
+  for (const raw of rawTokens) {
+    const token =
+      raw === "world" ? "all" : raw === "latam" ? "sa" : raw;
+    if (!(VALID_REGIONS as readonly string[]).includes(token)) {
+      return {
+        ok: false,
+        error: `Invalid region "${raw}". Expected ${VALID_REGIONS.join(", ")}.`,
+      };
+    }
+    normalized.add(token);
+  }
+
+  if (
+    normalized.has("all") ||
+    SCAN_REGION_SLICES.every((slice) => normalized.has(slice))
+  ) {
+    return { ok: true, canonical: "all", regions: ["all"] };
+  }
+
+  // If both asia and jp are selected, asia already covers Japan
+  if (normalized.has("asia") && normalized.has("jp")) {
+    normalized.delete("jp");
+  }
+
+  const ordered = REGION_ORDER.filter((r) => normalized.has(r));
+  return { ok: true, canonical: ordered.join(","), regions: ordered };
+}
 
 export interface ScannerSettings {
   minRoicPct: number;
@@ -290,7 +345,24 @@ export function getStage2OutputPath(dateStr: string): string {
 }
 
 export function regionDisplay(region?: string): string {
-  switch ((region ?? "all").toLowerCase()) {
+  const raw = String(region ?? "all").trim().toLowerCase();
+  if (!raw || raw === "all" || raw === "world") {
+    return "World ETF (MSCI ACWI)";
+  }
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length > 1) {
+    if (
+      parts.includes("all") ||
+      SCAN_REGION_SLICES.every((s) => parts.includes(s))
+    ) {
+      return "World ETF (MSCI ACWI)";
+    }
+    return parts.map((p) => regionShortLabel(p)).join(" + ");
+  }
+  switch (parts[0]) {
     case "us":
       return "US (S&P 500)";
     case "eu":
@@ -302,13 +374,32 @@ export function regionDisplay(region?: string): string {
     case "sa":
     case "latam":
       return "South American";
+    case "other":
+      return "Other World (CA, AU, EMEA)";
     default:
       return "World ETF (MSCI ACWI)";
   }
 }
 
 export function regionShortLabel(region?: string): string {
-  switch ((region ?? "all").toLowerCase()) {
+  const raw = String(region ?? "all").trim().toLowerCase();
+  if (!raw || raw === "all" || raw === "world") {
+    return "World ETF";
+  }
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length > 1) {
+    if (
+      parts.includes("all") ||
+      SCAN_REGION_SLICES.every((s) => parts.includes(s))
+    ) {
+      return "World ETF";
+    }
+    return parts.map((p) => regionShortLabel(p)).join(" + ");
+  }
+  switch (parts[0]) {
     case "us":
       return "US";
     case "eu":
@@ -320,6 +411,8 @@ export function regionShortLabel(region?: string): string {
     case "sa":
     case "latam":
       return "South America";
+    case "other":
+      return "Other World";
     default:
       return "World ETF";
   }

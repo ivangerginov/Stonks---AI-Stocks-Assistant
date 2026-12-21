@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { request as httpRequest } from "node:http";
@@ -398,6 +398,142 @@ describe("gui.ts server integration", () => {
       body: JSON.stringify({ mode: "merge", items: [] }),
     });
     assert.equal(badApplyEmpty.status, 400);
+  });
+
+  it("serves persistent market scan results, copy, delete, and fast deep-dive prompt generation", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+
+    // Initially empty
+    const emptyRes = await fetch(`${BASE_URL}/api/scan-results`);
+    assert.equal(emptyRes.status, 200);
+    const emptyJson = (await emptyRes.json()) as any;
+    assert.equal(emptyJson.report, null);
+
+    // Seed saved scan results in isolated temp data dir
+    const reportsDir = join(tempDir, "reports");
+    mkdirSync(reportsDir, { recursive: true });
+    writeFileSync(
+      join(reportsDir, "latest_scan_results.json"),
+      JSON.stringify({
+        date: "2026-12-21",
+        scannedAt: "2026-12-21T10:20:01.404Z",
+        region: "all",
+        regionLabel: "World ETF",
+        includeDividends: false,
+        totalScanned: 2114,
+        passedCount: 2,
+        skippedCount: 1,
+        passedCompanies: [
+          {
+            symbol: "ADBE",
+            region: "US",
+            name: "Adobe Inc.",
+            price: "205.09 USD",
+            roic: "51.4%",
+            oeYield: "10.68%",
+            netDebtToOe: "0.28x",
+          },
+          {
+            symbol: "CPRT",
+            region: "US",
+            name: "Copart, Inc.",
+            price: "32.31 USD",
+            roic: "18.3%",
+            oeYield: "4.36%",
+            netDebtToOe: "-1.48x",
+          },
+        ],
+        promptText: "# Stage 2 Qualitative Filter\n- **ADBE**\n- **CPRT**\n",
+      }),
+      "utf-8"
+    );
+
+    const getRes = await fetch(`${BASE_URL}/api/scan-results`);
+    assert.equal(getRes.status, 200);
+    const getJson = (await getRes.json()) as any;
+    assert.equal(getJson.report.passedCount, 2);
+    assert.equal(getJson.report.scannedAt, "2026-12-21T10:20:01.404Z");
+    assert.equal(getJson.report.hasPrompt, true);
+    assert.equal(getJson.report.passedCompanies.length, 2);
+
+    const copyRes = await fetch(`${BASE_URL}/api/scan-results/copy`, {
+      method: "POST",
+      headers,
+      body: "{}",
+    });
+    assert.equal(copyRes.status, 200);
+    const copyJson = (await copyRes.json()) as any;
+    assert.equal(copyJson.ok, true);
+    assert.ok(copyJson.text.includes("ADBE"));
+
+    const delRes = await fetch(`${BASE_URL}/api/scan-results`, {
+      method: "DELETE",
+      headers: { "X-Stonks-Client": "1" },
+    });
+    assert.equal(delRes.status, 200);
+
+    const afterDel = (await (await fetch(`${BASE_URL}/api/scan-results`)).json()) as any;
+    assert.equal(afterDel.report, null);
+
+    // Fast deep-dive prompt endpoint (batches of 3)
+    const ddPromptRes = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ tickers: ["adbe", "cprt", "nflx"] }),
+    });
+    assert.equal(ddPromptRes.status, 200);
+    const ddPromptJson = (await ddPromptRes.json()) as any;
+    assert.equal(ddPromptJson.ok, true);
+    assert.deepEqual(ddPromptJson.tickers, ["ADBE", "CPRT", "NFLX"]);
+    assert.ok(ddPromptJson.prompt.includes("ALL 3 companies"));
+
+    const badDdPrompt = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ tickers: ["bad ticker!!!"] }),
+    });
+    assert.equal(badDdPrompt.status, 400);
+
+    // Compare -> Watchlist alerts file prompt endpoint
+    const saveReport = async (symbol: string, company: string, targetPrice: number) => {
+      const r = await fetch(`${BASE_URL}/api/reports`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          rawText: JSON.stringify({
+            snapshot: { symbol, company, currency: "USD", asOfDate: "2026-12-21", currentPrice: targetPrice + 10 },
+            verdict: { choice: "Watchlist", polarity: "watch" },
+            valuation: { targetPrice, fairValueAnchor: targetPrice + 15, discountPct: 15 },
+          }),
+        }),
+      });
+      assert.equal(r.status, 200);
+      return ((await r.json()) as any).id as string;
+    };
+
+    const id1 = await saveReport("CPRT", "Copart, Inc.", 35);
+    const id2 = await saveReport("NFLX", "Netflix, Inc.", 58.5);
+
+    const alertsPromptRes = await fetch(`${BASE_URL}/api/compare/alerts-prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ reportIds: [id1, id2] }),
+    });
+    assert.equal(alertsPromptRes.status, 200);
+    const alertsPromptJson = (await alertsPromptRes.json()) as any;
+    assert.equal(alertsPromptJson.ok, true);
+    assert.deepEqual(alertsPromptJson.symbols, ["CPRT", "NFLX"]);
+    assert.ok(alertsPromptJson.prompt.includes("under 35 USD"));
+    assert.ok(alertsPromptJson.prompt.includes("under 58.5 USD"));
+    assert.ok(alertsPromptJson.prompt.includes('"direction": "below"'));
+    assert.ok(alertsPromptJson.prompt.includes('"type": "stonks_watchlist"'));
+
+    const emptyAlertsPrompt = await fetch(`${BASE_URL}/api/compare/alerts-prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ reportIds: [] }),
+    });
+    assert.equal(emptyAlertsPrompt.status, 400);
   });
 
   it("guards /api/update/apply against cross-origin requests and Git repo overwrites", async () => {

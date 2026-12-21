@@ -651,6 +651,82 @@
       box-shadow: var(--shadow-sm);
     }
 
+    /* Multi-Region Checkmark Toggle Chips */
+    .region-check-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
+    }
+
+    .region-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      min-height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-subtle);
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      user-select: none;
+    }
+
+    .region-chip:hover {
+      background: var(--surface-hover);
+      color: var(--ink);
+      border-color: var(--border-accent);
+    }
+
+    .region-chip.active {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      color: var(--ink);
+    }
+
+    .region-chip-all {
+      border-style: dashed;
+    }
+
+    .region-chip-all.active {
+      border-style: solid;
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      color: var(--gold-ink);
+    }
+
+    .region-check-box {
+      width: 17px;
+      height: 17px;
+      border-radius: 5px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      display: inline-grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: transparent;
+      flex-shrink: 0;
+      transition: all 0.14s ease;
+    }
+
+    .region-chip.active .region-check-box {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: var(--on-emerald);
+    }
+
+    .region-chip-all.active .region-check-box {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: var(--on-gold);
+    }
+
     input[type="text"],
     input[type="url"],
     input[type="number"],
@@ -2724,6 +2800,84 @@
       transform: rotate(90deg);
     }
 
+    /* Collapsible Post-Stage-1 Disclosure Panel (Stage 2 Shortlist) */
+    .collapsible-panel {
+      padding: 14px 20px;
+      gap: 0;
+    }
+
+    .collapsible-panel.open {
+      padding: 18px 22px 20px;
+      gap: 14px;
+    }
+
+    .collapsible-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      padding: 2px 0;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .collapsible-toggle:hover .collapsible-action-hint {
+      color: var(--ink);
+    }
+
+    .collapsible-toggle-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .collapsible-caret {
+      display: inline-block;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      transition: transform 0.16s ease;
+    }
+
+    .collapsible-panel.open .collapsible-caret {
+      transform: rotate(90deg);
+    }
+
+    .collapsible-action-hint {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      transition: color 0.14s ease;
+      white-space: nowrap;
+    }
+
+    .collapsible-body {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .collapsible-panel.open .collapsible-body {
+      display: flex;
+      animation: viewIn 0.16s ease;
+    }
+
+    .skipped-toggle-title {
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--ink-secondary);
+    }
+
     /* Multi-Company Research Batch Selection & Chip Tray */
     .batch-toolbar {
       display: flex;
@@ -3401,4 +3555,287 @@
       flex-wrap: wrap;
       padding-top: 8px;
       border-top: 1px solid var(--border);
+    }
+
+    /* ======================================================
+       SAVED MARKET SCAN RESULTS PREVIEW & DATA AGE BADGE
+       ====================================================== */
+    .saved-scan-panel {
+      display: none;
+      border-color: var(--border-accent);
+    }
+
+    .saved-scan-panel.visible {
+      display: flex;
+    }
+
+    .saved-scan-head-left {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .saved-scan-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .saved-scan-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .scan-age-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-subtle);
+      color: var(--ink-secondary);
+      white-space: nowrap;
+    }
+
+    .scan-age-badge.fresh {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      color: var(--emerald-ink);
+    }
+
+    .scan-age-badge.recent {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--ink-secondary);
+    }
+
+    .scan-age-badge.stale {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      color: var(--gold-ink);
+    }
+
+    /* ======================================================
+       STREAMLINED BATCHES-OF-3 GUIDED COPY-PASTE QUEUE
+       ====================================================== */
+    .dd-queue-panel {
+      display: none;
+      border-color: var(--border-gold);
+      gap: 14px;
+    }
+
+    .dd-queue-panel.visible {
+      display: flex;
+      animation: viewIn 0.2s ease;
+    }
+
+    .dd-queue-panel.complete {
+      border-color: var(--border-accent);
+    }
+
+    .dd-queue-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .dd-queue-title-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .dd-queue-kicker-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dd-queue-stepper {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .dd-queue-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 650;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .dd-queue-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }
+
+    .dd-queue-pill.active {
+      background: var(--gold-soft);
+      border-color: var(--gold);
+      color: var(--gold-ink);
+      box-shadow: 0 0 0 1px var(--border-gold);
+    }
+
+    .dd-queue-pill.done {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      color: var(--emerald-ink);
+    }
+
+    .dd-queue-pill.partial {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      color: var(--gold-ink);
+    }
+
+    .dd-queue-pill.skipped {
+      opacity: 0.6;
+      text-decoration: line-through;
+    }
+
+    .dd-queue-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .dd-queue-step {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .dd-queue-step.step-done {
+      border-color: var(--border-accent);
+      background: var(--emerald-soft);
+    }
+
+    .dd-queue-step.step-current {
+      border-color: var(--border-gold);
+      background: var(--gold-soft);
+    }
+
+    .dd-queue-step-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .dd-step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: inline-grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      flex-shrink: 0;
+      margin-top: 1px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-secondary);
+    }
+
+    .dd-queue-step.step-done .dd-step-num {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: var(--on-emerald);
+    }
+
+    .dd-queue-step.step-current .dd-step-num {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: var(--on-gold);
+    }
+
+    .dd-step-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .dd-step-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .dd-step-desc {
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .dd-queue-step-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dd-queue-partial-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--gold-soft);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-ink);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .dd-queue-complete-box {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--emerald-soft);
+      border: 1px solid var(--border-accent);
+    }
+
+    .dd-queue-complete-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
     }

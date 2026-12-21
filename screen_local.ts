@@ -7,6 +7,7 @@ import {
   SKIPPED_REPORT_FILE,
   getStage2OutputPath,
   loadSettings,
+  parseRegionSelection,
   regionShortLabel,
 } from "./src/config.ts";
 import {
@@ -14,6 +15,7 @@ import {
   writeClipboardUtf8,
   writeFileAtomic,
 } from "./src/platform.ts";
+import { saveLastScanResultsReport } from "./src/reports.ts";
 import {
   ASIA_TICKERS,
   EUROPE_TICKERS,
@@ -265,10 +267,12 @@ async function fetchWorldEtfTickers(): Promise<UniverseItem[]> {
 }
 
 async function buildGlobalUniverse(regionFilter: string): Promise<UniverseItem[]> {
-  const rf = regionFilter.toLowerCase();
+  const parsed = parseRegionSelection(regionFilter);
+  const canonical = parsed.ok ? parsed.canonical : "all";
+  const selected = new Set(parsed.ok ? parsed.regions : ["all"]);
 
-  // US scans fetch S&P 500 first and only download the large ACWI CSV if needed
-  if (rf === "us") {
+  // Single US scan fetches S&P 500 first and only downloads the large ACWI CSV if needed
+  if (canonical === "us") {
     const sp500 = await fetchSp500Tickers();
     if (sp500.length >= 300) return sp500;
     const worldEtf = await fetchWorldEtfTickers();
@@ -278,7 +282,7 @@ async function buildGlobalUniverse(regionFilter: string): Promise<UniverseItem[]
 
   const worldEtf = await fetchWorldEtfTickers();
 
-  if (rf === "all" || rf === "world") {
+  if (canonical === "all") {
     if (worldEtf.length >= 500) {
       return worldEtf;
     }
@@ -299,35 +303,42 @@ async function buildGlobalUniverse(regionFilter: string): Promise<UniverseItem[]
     );
   }
 
-  const acwiFiltered = filterAcwiByRegion(worldEtf, rf);
-  if (rf === "eu") {
-    const curated: UniverseItem[] = EUROPE_TICKERS.map((symbol) => ({
-      symbol,
-      region: "EU",
-    }));
-    return mergeUniverse(acwiFiltered, curated);
+  let combined = filterAcwiByRegion(worldEtf, canonical);
+
+  // Merge regional supplements ONLY for the selected regions
+  const needSp500 = selected.has("us");
+  const needNikkei = selected.has("asia") || selected.has("jp");
+  const [sp500, nikkei] = await Promise.all([
+    needSp500 ? fetchSp500Tickers() : Promise.resolve([]),
+    needNikkei ? fetchNikkei225Tickers() : Promise.resolve([]),
+  ]);
+
+  if (needSp500 && sp500.length > 0) {
+    combined = mergeUniverse(combined, sp500);
   }
-  if (rf === "jp") {
-    const nikkei = await fetchNikkei225Tickers();
-    return mergeUniverse(acwiFiltered, nikkei);
+  if (selected.has("eu")) {
+    combined = mergeUniverse(
+      combined,
+      EUROPE_TICKERS.map((symbol) => ({ symbol, region: "EU" as const }))
+    );
   }
-  if (rf === "asia") {
-    const nikkei = await fetchNikkei225Tickers();
-    const curated: UniverseItem[] = ASIA_TICKERS.map((symbol) => ({
-      symbol,
-      region: "ASIA",
-    }));
-    return mergeUniverse(acwiFiltered, mergeUniverse(nikkei, curated));
+  if (needNikkei && nikkei.length > 0) {
+    combined = mergeUniverse(combined, nikkei);
   }
-  if (rf === "sa" || rf === "latam") {
-    const curated: UniverseItem[] = SOUTH_AMERICA_TICKERS.map((symbol) => ({
-      symbol,
-      region: "SA",
-    }));
-    return mergeUniverse(acwiFiltered, curated);
+  if (selected.has("asia")) {
+    combined = mergeUniverse(
+      combined,
+      ASIA_TICKERS.map((symbol) => ({ symbol, region: "ASIA" as const }))
+    );
+  }
+  if (selected.has("sa")) {
+    combined = mergeUniverse(
+      combined,
+      SOUTH_AMERICA_TICKERS.map((symbol) => ({ symbol, region: "SA" as const }))
+    );
   }
 
-  return acwiFiltered;
+  return combined;
 }
 
 async function resolveYahooSymbolFallback(
@@ -1068,17 +1079,52 @@ async function main() {
   flushCache();
   clearCheckpoint();
 
+  const scannedAt = new Date().toISOString();
+  const sortedPassed = [...passed].sort((a, b) => b.oeYieldPct - a.oeYieldPct);
+  const promptText =
+    sortedPassed.length > 0
+      ? buildStage2Prompt(sortedPassed, today, includeDividends)
+      : "";
+
   saveSkippedReport({
     date: today,
-    scannedAt: new Date().toISOString(),
+    scannedAt,
     region: regionArg.toLowerCase(),
     regionLabel: regionShortLabel(regionArg),
     totalScanned: universe.length,
-    passedCount: passed.length,
+    passedCount: sortedPassed.length,
     fallbackResolvedCount: stats.fallbackResolved,
     secFallbackCount: stats.secFallback,
     skipped: skippedTickers,
   });
+
+  try {
+    saveLastScanResultsReport({
+      date: today,
+      scannedAt,
+      region: regionArg.toLowerCase(),
+      regionLabel: regionShortLabel(regionArg),
+      includeDividends,
+      totalScanned: universe.length,
+      passedCount: sortedPassed.length,
+      skippedCount: skippedTickers.length,
+      passedCompanies: sortedPassed.map((c) => {
+        const p = toPassedEventPayload(c);
+        return {
+          symbol: p.symbol,
+          region: p.region,
+          name: p.name,
+          price: p.price,
+          roic: p.roic,
+          oeYield: p.oeYield,
+          netDebtToOe: p.netDebtToOe,
+        };
+      }),
+      promptText,
+    });
+  } catch {
+    // ignore disk save failure
+  }
 
   emitEvent("breakdown", {
     passed: stats.passed,
@@ -1097,14 +1143,13 @@ async function main() {
     console.error(`First error sample -> ${firstErrorSample}`);
   }
 
-  if (passed.length === 0) {
+  if (sortedPassed.length === 0) {
     console.log(
       `\nDone! 0 companies passed Stage 1 — nothing was copied to clipboard or saved to file.`
     );
     return;
   }
 
-  const promptText = buildStage2Prompt(passed, today, includeDividends);
   // Always persist latest prompt so the GUI never races the OS clipboard
   writeFileAtomic(LATEST_STAGE2_PROMPT_FILE, promptText);
 

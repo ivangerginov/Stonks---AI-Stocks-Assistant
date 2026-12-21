@@ -12,6 +12,9 @@ const {
   DEFAULT_SETTINGS,
   loadSettings,
   mergeSettingsPatch,
+  parseRegionSelection,
+  regionDisplay,
+  regionShortLabel,
   resetSettingsSection,
   saveSettings,
 } = await import("../src/config.ts");
@@ -63,6 +66,30 @@ describe("config & settings", () => {
       resetAll.notifications.discordWebhookUrl,
       "https://discord.com/api/webhooks/1/abc"
     );
+  });
+
+  it("parses multi-region selections and canonicalizes full World ETF", () => {
+    const subset = parseRegionSelection(["us", "sa", "other"]);
+    assert.equal(subset.ok, true);
+    if (subset.ok) {
+      assert.equal(subset.canonical, "us,sa,other");
+      assert.deepEqual(subset.regions, ["us", "sa", "other"]);
+    }
+    assert.equal(regionShortLabel("us,sa,other"), "US + South America + Other World");
+    assert.equal(regionDisplay("us,sa,other"), "US + South America + Other World");
+
+    // Selecting all 5 slices canonicalizes to full World ETF ("all")
+    const full = parseRegionSelection(["us", "eu", "asia", "sa", "other"]);
+    assert.equal(full.ok, true);
+    if (full.ok) {
+      assert.equal(full.canonical, "all");
+    }
+
+    // Empty or invalid region lists fail cleanly
+    const empty = parseRegionSelection([]);
+    assert.equal(empty.ok, false);
+    const bad = parseRegionSelection(["us", "mars"]);
+    assert.equal(bad.ok, false);
   });
 });
 
