@@ -190,6 +190,91 @@ describe("gui.ts server integration", () => {
     assert.equal(delRes.status, 200);
   });
 
+  it("supports multiple alerts per stock (add, edit by originalKey, delete by alertKey)", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+
+    // Add NFLX below 56
+    const addBelow = (await (
+      await fetch(`${BASE_URL}/api/alerts`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          symbol: "NFLX",
+          label: "Netflix",
+          target: 56,
+          direction: "below",
+        }),
+      })
+    ).json()) as any;
+    assert.equal(addBelow.action, "added");
+    assert.equal(addBelow.alert.alertKey, "NFLX|below|56|NATIVE");
+    assert.equal(addBelow.alerts.length, 1);
+
+    // Add NFLX above 64 — should coexist alongside NFLX below 56
+    const addAbove = (await (
+      await fetch(`${BASE_URL}/api/alerts`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          symbol: "NFLX",
+          target: 64,
+          direction: "above",
+        }),
+      })
+    ).json()) as any;
+    assert.equal(addAbove.action, "added");
+    assert.equal(addAbove.alert.alertKey, "NFLX|above|64|NATIVE");
+    assert.equal(addAbove.alert.label, "Netflix");
+    assert.equal(addAbove.alerts.length, 2);
+
+    // Inline-edit only the below alert via originalKey -> 54
+    const editBelow = (await (
+      await fetch(`${BASE_URL}/api/alerts`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          originalKey: "NFLX|below|56|NATIVE",
+          symbol: "NFLX",
+          label: "Netflix",
+          target: 54,
+          direction: "below",
+        }),
+      })
+    ).json()) as any;
+    assert.equal(editBelow.action, "updated");
+    assert.equal(editBelow.alerts.length, 2);
+    assert.deepEqual(
+      editBelow.alerts.map((a: any) => a.alertKey),
+      ["NFLX|below|54|NATIVE", "NFLX|above|64|NATIVE"]
+    );
+
+    // Delete only the above alert via alertKey; below alert must remain
+    const delAboveRes = await fetch(
+      `${BASE_URL}/api/alerts/${encodeURIComponent("NFLX|above|64|NATIVE")}`,
+      {
+        method: "DELETE",
+        headers: { "X-Stonks-Client": "1" },
+      }
+    );
+    assert.equal(delAboveRes.status, 200);
+    const delAbove = (await delAboveRes.json()) as any;
+    assert.equal(delAbove.removedKey, "NFLX|above|64|NATIVE");
+    assert.equal(delAbove.alerts.length, 1);
+    assert.equal(delAbove.alerts[0].alertKey, "NFLX|below|54|NATIVE");
+
+    // Clean up remaining alert
+    const delBelowRes = await fetch(
+      `${BASE_URL}/api/alerts/${encodeURIComponent("NFLX|below|54|NATIVE")}`,
+      {
+        method: "DELETE",
+        headers: { "X-Stonks-Client": "1" },
+      }
+    );
+    assert.equal(delBelowRes.status, 200);
+    const delBelow = (await delBelowRes.json()) as any;
+    assert.equal(delBelow.alerts.length, 0);
+  });
+
   it("sanitizes pasted HTML reports and sets strict CSP header", async () => {
     const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
     const rawHtml = `<!DOCTYPE html><html><body><h1>ACME (ACME)</h1><script>alert(1)</script></body></html>`;

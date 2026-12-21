@@ -8,8 +8,14 @@ import {
   regionShortLabel,
 } from "./src/config.ts";
 import { fetchWithTimeout, sendWindowsNotification } from "./src/platform.ts";
-import { loadAlertState, loadAlerts, saveAlertState } from "./src/alerts_store.ts";
-import { fetchLatestPrice } from "./src/market_data.ts";
+import {
+  getAlertKey,
+  getQuoteCacheKey,
+  loadAlertState,
+  loadAlerts,
+  saveAlertState,
+} from "./src/alerts_store.ts";
+import { fetchLatestPrice, type LatestPriceResult } from "./src/market_data.ts";
 
 const IS_MANUAL = process.argv.includes("--manual");
 const JSON_EVENTS = process.argv.includes("--json-events");
@@ -257,22 +263,37 @@ async function main() {
   // --- PART 2: PRICE TARGET ALERTS (alerts.json -> Discord) ---
   const priceHits: string[] = [];
   const watchlist = loadAlerts().list;
+  const rawQuotes = new Map<string, LatestPriceResult | null>();
   const fxRates = new Map<string, number>();
+  const symbolCounts = new Map<string, number>();
+  for (const item of watchlist) {
+    const symKey = String(item.symbol ?? "").trim().toUpperCase();
+    if (symKey) {
+      symbolCounts.set(symKey, (symbolCounts.get(symKey) ?? 0) + 1);
+    }
+  }
 
   for (const item of watchlist) {
     const symKey = String(item.symbol ?? "").trim().toUpperCase();
     if (!symKey) continue;
 
-    const quote = await fetchLatestPrice(symKey, FETCH_TIMEOUT_MS, {
-      includeSparkline: true,
-    });
+    let quote: LatestPriceResult | null;
+    if (rawQuotes.has(symKey)) {
+      quote = rawQuotes.get(symKey) ?? null;
+    } else {
+      quote = await fetchLatestPrice(symKey, FETCH_TIMEOUT_MS, {
+        includeSparkline: true,
+      });
+      rawQuotes.set(symKey, quote);
+    }
     if (!quote) continue;
 
+    const convertToEur = Boolean(item.convertToEur);
     let price = quote.price;
     let effectiveCurrency = quote.currency;
-    let sparkline = quote.sparkline;
+    let sparkline = quote.sparkline ? [...quote.sparkline] : undefined;
 
-    if (item.convertToEur && quote.currency !== "EUR") {
+    if (convertToEur && quote.currency !== "EUR") {
       const pair = `EUR${quote.currency}=X`;
       let rate = fxRates.get(pair) ?? null;
       if (rate === null) {
@@ -294,21 +315,24 @@ async function main() {
     }
 
     const name = item.label || item.symbol;
+    const alertKey = getAlertKey(item);
+    const quoteKey = getQuoteCacheKey(symKey, convertToEur);
     const hit =
       (item.direction === "below" && price <= item.target) ||
       (item.direction === "above" && price >= item.target);
     const gapPct = item.target > 0 ? ((price - item.target) / item.target) * 100 : 0;
 
-    state.lastQuotes[symKey] = {
+    state.lastQuotes[quoteKey] = {
       price,
       currency: effectiveCurrency,
       checkedAt: new Date().toISOString(),
-      convertedToEur: Boolean(item.convertToEur),
+      convertedToEur: convertToEur,
       ...(sparkline && sparkline.length >= 2 ? { sparkline } : {}),
     };
 
     emitEvent("price_check", {
       item: {
+        alertKey,
         symbol: symKey,
         name,
         price,
@@ -323,20 +347,32 @@ async function main() {
       `${name}: ${price.toFixed(2)} ${effectiveCurrency} (target ${item.direction} ${item.target})`
     );
 
-    // Key cooldowns by symbol (fallback to legacy label key for seamless migration)
+    // Key cooldowns per alert (symbol + direction + target + currency) so multiple alerts on
+    // the same stock track cooldowns independently. Fall back to legacy symKey/name only when
+    // there is a single alert for this symbol.
+    const isSingleForSymbol = (symbolCounts.get(symKey) ?? 0) === 1;
     const lastAlertDate =
-      state.priceAlertDates[symKey] ?? state.priceAlertDates[name];
+      state.priceAlertDates[alertKey] ??
+      (isSingleForSymbol
+        ? state.priceAlertDates[symKey] ?? state.priceAlertDates[name]
+        : undefined);
     if (hit) {
       if (isCooldownOver(lastAlertDate, PRICE_ALERT_COOLDOWN_DAYS)) {
         priceHits.push(
           `🎯 **${name}** hit **${price.toFixed(2)} ${effectiveCurrency}** (target: ${item.direction} ${item.target})`
         );
-        state.priceAlertDates[symKey] = todayStr;
-        if (name !== symKey) delete state.priceAlertDates[name];
+        state.priceAlertDates[alertKey] = todayStr;
+        if (isSingleForSymbol) {
+          delete state.priceAlertDates[symKey];
+          if (name !== symKey) delete state.priceAlertDates[name];
+        }
       }
     } else {
-      delete state.priceAlertDates[symKey];
-      if (name !== symKey) delete state.priceAlertDates[name];
+      delete state.priceAlertDates[alertKey];
+      if (isSingleForSymbol) {
+        delete state.priceAlertDates[symKey];
+        if (name !== symKey) delete state.priceAlertDates[name];
+      }
     }
   }
 

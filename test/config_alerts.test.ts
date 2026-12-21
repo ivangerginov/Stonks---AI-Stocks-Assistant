@@ -22,6 +22,8 @@ const {
   applyWatchlistMerge,
   diffWatchlistImport,
   exportWatchlistBundle,
+  getAlertKey,
+  getQuoteCacheKey,
   loadAlerts,
   normalizeAlertResponse,
   parseSharedWatchlistInput,
@@ -115,8 +117,40 @@ describe("alerts store & atomic writes", () => {
     const normalized = normalizeAlertResponse(raw.priceAlerts, {
       CPRT: { price: 42.5, currency: "EUR", checkedAt: "2026-12-21T00:00:00Z", convertedToEur: true },
     });
+    assert.equal(normalized[0].alertKey, "CPRT|below|45|EUR");
     assert.equal(normalized[0].lastQuote?.price, 42.5);
+    assert.equal(normalized[1].alertKey, "MSFT|below|350|NATIVE");
     assert.equal(normalized[1].lastQuote, undefined);
+
+    // Multiple alerts for the same stock get distinct alertKeys and separate native/EUR quotes
+    const multiNormalized = normalizeAlertResponse(
+      [
+        { symbol: "NFLX", label: "Netflix", target: 56, direction: "below" },
+        { symbol: "NFLX", label: "Netflix", target: 64, direction: "above" },
+        { symbol: "NFLX", label: "Netflix EUR", target: 50, direction: "below", convertToEur: true },
+      ],
+      {
+        [getQuoteCacheKey("NFLX", false)]: {
+          price: 60,
+          currency: "USD",
+          checkedAt: "2026-12-21T00:00:00Z",
+          convertedToEur: false,
+        },
+        [getQuoteCacheKey("NFLX", true)]: {
+          price: 55,
+          currency: "EUR",
+          checkedAt: "2026-12-21T00:00:00Z",
+          convertedToEur: true,
+        },
+      }
+    );
+    assert.equal(multiNormalized[0].alertKey, "NFLX|below|56|NATIVE");
+    assert.equal(multiNormalized[1].alertKey, "NFLX|above|64|NATIVE");
+    assert.equal(multiNormalized[2].alertKey, "NFLX|below|50|EUR");
+    assert.equal(multiNormalized[0].lastQuote?.price, 60);
+    assert.equal(multiNormalized[1].lastQuote?.price, 60);
+    assert.equal(multiNormalized[2].lastQuote?.price, 55);
+    assert.equal(multiNormalized[2].lastQuote?.currency, "EUR");
   });
 
   it("handles corrupt alerts.json gracefully by default and throws when requested", () => {
@@ -166,7 +200,7 @@ describe("watchlist share, parse, diff & merge", () => {
     assert.equal("lastQuote" in (bundle.alerts[0] as any), false);
   });
 
-  it("parses fenced JSON, raw arrays, priceAlerts objects, and stonks_backup bundles with dedup", () => {
+  it("parses fenced JSON, raw arrays, priceAlerts objects, and stonks_backup bundles preserving multiple alerts per stock", () => {
     const fenced = [
       "Here is my watchlist:",
       "```json",
@@ -174,8 +208,9 @@ describe("watchlist share, parse, diff & merge", () => {
         type: "stonks_watchlist",
         version: 1,
         alerts: [
-          { symbol: "cprt", label: "Copart Inc", target: "$42.50", direction: "below" },
-          { symbol: "CPRT", label: "Copart", target: 40, direction: "below", convertToEur: true },
+          { symbol: "nflx", label: "Netflix Dip", target: "$56", direction: "below" },
+          { symbol: "NFLX", label: "Netflix", target: 56, direction: "below" },
+          { symbol: "NFLX", label: "Netflix Breakout", target: 64, direction: "above" },
           { symbol: "BAD", target: -5, direction: "below" },
           { symbol: "", target: 10, direction: "below" },
         ],
@@ -184,13 +219,18 @@ describe("watchlist share, parse, diff & merge", () => {
     ].join("\n");
     const r1 = parseSharedWatchlistInput({ rawText: fenced });
     assert.equal(r1.skippedInvalid, 2);
-    assert.equal(r1.alerts.length, 1);
+    assert.equal(r1.alerts.length, 2);
     assert.deepEqual(r1.alerts[0], {
-      symbol: "CPRT",
-      label: "Copart",
-      target: 40,
+      symbol: "NFLX",
+      label: "Netflix",
+      target: 56,
       direction: "below",
-      convertToEur: true,
+    });
+    assert.deepEqual(r1.alerts[1], {
+      symbol: "NFLX",
+      label: "Netflix Breakout",
+      target: 64,
+      direction: "above",
     });
 
     const r2 = parseSharedWatchlistInput({
@@ -220,27 +260,34 @@ describe("watchlist share, parse, diff & merge", () => {
     assert.throws(() => parseSharedWatchlistInput({ rawText: JSON.stringify([{ symbol: "X", target: 0 }]) }));
   });
 
-  it("diffs new, conflicts (target/direction/currency/label), identical, and existingOnlyCount", () => {
+  it("diffs new (including opposite direction on same stock), conflicts, identical, and existingOnlyCount", () => {
     const current = [
       { symbol: "CPRT", label: "Copart", target: 45, direction: "below" as const },
       { symbol: "MSFT", label: "Microsoft", target: 350, direction: "below" as const },
+      { symbol: "NFLX", label: "Netflix", target: 56, direction: "below" as const },
       { symbol: "V", label: "Visa", target: 250, direction: "above" as const, convertToEur: true },
     ];
     const incoming = [
       { symbol: "CPRT", label: "Copart", target: 45, direction: "below" as const },
-      { symbol: "MSFT", label: "Microsoft Corp", target: 340, direction: "above" as const, convertToEur: true },
+      { symbol: "MSFT", label: "Microsoft Corp", target: 340, direction: "below" as const, convertToEur: true },
+      { symbol: "NFLX", label: "Netflix", target: 64, direction: "above" as const },
       { symbol: "COST", label: "Costco", target: 700, direction: "below" as const },
     ];
     const diff = diffWatchlistImport(current, incoming);
-    assert.equal(diff.added.length, 1);
-    assert.equal(diff.added[0].symbol, "COST");
+    assert.equal(diff.added.length, 2);
+    assert.deepEqual(
+      diff.added.map((a) => getAlertKey(a)),
+      ["NFLX|above|64|NATIVE", "COST|below|700|NATIVE"]
+    );
     assert.equal(diff.identical.length, 1);
     assert.equal(diff.identical[0].symbol, "CPRT");
     assert.equal(diff.conflicts.length, 1);
     assert.equal(diff.conflicts[0].symbol, "MSFT");
-    assert.deepEqual(diff.conflicts[0].changes, ["target", "direction", "currency", "label"]);
-    assert.equal(diff.existingCount, 3);
-    assert.equal(diff.existingOnlyCount, 1);
+    assert.equal(diff.conflicts[0].currentKey, "MSFT|below|350|NATIVE");
+    assert.equal(diff.conflicts[0].key, "MSFT|below|340|EUR");
+    assert.deepEqual(diff.conflicts[0].changes, ["target", "currency", "label"]);
+    assert.equal(diff.existingCount, 4);
+    assert.equal(diff.existingOnlyCount, 2);
   });
 
   it("merges and replaces in object-schema alerts.json while preserving sibling keys", () => {
@@ -287,5 +334,37 @@ describe("watchlist share, parse, diff & merge", () => {
     assert.equal(afterReplace.priceAlerts[0].convertToEur, undefined);
     assert.equal(afterReplace.priceAlerts[0].note, "mine");
     assert.equal(afterReplace.priceAlerts[1].symbol, "MSFT");
+
+    // Multi-alert merge & replace on the same stock
+    const store3 = loadAlerts({ throwOnCorrupt: true });
+    const multiMerge = applyWatchlistMerge(store3, {
+      mode: "merge",
+      items: [
+        { symbol: "NFLX", label: "Netflix", target: 56, direction: "below" },
+        { symbol: "NFLX", label: "Netflix", target: 64, direction: "above" },
+      ],
+    });
+    assert.deepEqual(multiMerge, { addedCount: 2, updatedCount: 0, removedCount: 0, totalCount: 4 });
+
+    // Update only the NFLX below alert via originalKey without touching NFLX above 64
+    const updateOne = applyWatchlistMerge(store3, {
+      mode: "merge",
+      items: [
+        {
+          symbol: "NFLX",
+          label: "Netflix",
+          target: 54,
+          direction: "below",
+          originalKey: "NFLX|below|56|NATIVE",
+        },
+      ],
+    });
+    assert.deepEqual(updateOne, { addedCount: 0, updatedCount: 1, removedCount: 0, totalCount: 4 });
+    const nflxRows = store3.list.filter((a) => a.symbol === "NFLX");
+    assert.equal(nflxRows.length, 2);
+    assert.deepEqual(
+      nflxRows.map((a) => getAlertKey(a)),
+      ["NFLX|below|54|NATIVE", "NFLX|above|64|NATIVE"]
+    );
   });
 });

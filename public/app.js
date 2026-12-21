@@ -23,8 +23,8 @@
         lastProgress: null,
         alerts: [],
         settings: null,
-        editingSymbol: null,
-        deletingSymbol: null,
+        editingAlertKey: null,
+        deletingAlertKey: null,
         deletingReportId: null,
         deletingComparisonId: null,
         watchlistSort: "default",
@@ -720,11 +720,33 @@
         return m + ":" + s;
       }
 
-      function findAlertBySymbol(sym) {
+      function getAlertKey(item) {
+        if (item && item.alertKey) return String(item.alertKey);
+        var sym = String((item && item.symbol) || "").trim().toUpperCase();
+        var dir = item && item.direction === "above" ? "above" : "below";
+        var tgt = Number(item && item.target);
+        var tgtStr = Number.isFinite(tgt) ? String(tgt) : String((item && item.target) || "").trim();
+        var cur = Boolean(item && item.convertToEur) ? "EUR" : "NATIVE";
+        return sym + "|" + dir + "|" + tgtStr + "|" + cur;
+      }
+
+      function findAlertsBySymbol(sym) {
         var target = String(sym || "").trim().toUpperCase();
-        if (!target) return null;
+        if (!target) return [];
+        var matches = [];
         for (var i = 0; i < state.alerts.length; i++) {
           if (String(state.alerts[i].symbol || "").toUpperCase() === target) {
+            matches.push(state.alerts[i]);
+          }
+        }
+        return matches;
+      }
+
+      function findAlertByKey(key) {
+        var target = String(key || "").trim().toUpperCase();
+        if (!target) return null;
+        for (var i = 0; i < state.alerts.length; i++) {
+          if (getAlertKey(state.alerts[i]).toUpperCase() === target) {
             return state.alerts[i];
           }
         }
@@ -769,15 +791,38 @@
       function syncQuickAddHint() {
         var sym = qaSymbol.value.trim().toUpperCase();
         if (!sym) {
-          quickAddHint.textContent = "Tracked in the stock's native currency";
+          quickAddHint.textContent = "Tracked in the stock's native currency · Multiple alerts per stock supported";
           qaSubmitBtn.textContent = "Save target";
           return;
         }
-        var existing = findAlertBySymbol(sym);
-        if (existing) {
+        var sameSymAlerts = findAlertsBySymbol(sym);
+        var targetNum = Number(qaTarget.value);
+        var dirVal = qaDirection.value === "above" ? "above" : "below";
+        var eurVal = Boolean(qaConvertToEur && qaConvertToEur.checked);
+        var exactMatch =
+          Number.isFinite(targetNum) && targetNum > 0
+            ? findAlertByKey(
+                getAlertKey({
+                  symbol: sym,
+                  direction: dirVal,
+                  target: targetNum,
+                  convertToEur: eurVal
+                })
+              )
+            : null;
+
+        if (exactMatch) {
           quickAddHint.textContent =
-            "Already tracked (" + existing.direction + " " + existing.target + ") — saving updates it";
+            "Exact alert already exists (" + formatAlertTargetBrief(exactMatch) + ") — saving updates it";
           qaSubmitBtn.textContent = "Update target";
+        } else if (sameSymAlerts.length > 0) {
+          var preview = sameSymAlerts.slice(0, 3).map(formatAlertTargetBrief).join(", ") +
+            (sameSymAlerts.length > 3 ? ", …" : "");
+          quickAddHint.textContent =
+            sym + " already has " + sameSymAlerts.length +
+            (sameSymAlerts.length === 1 ? " alert" : " alerts") +
+            " (" + preview + ") — saving adds another alert";
+          qaSubmitBtn.textContent = "Add alert";
         } else {
           quickAddHint.textContent = "New target for " + sym;
           qaSubmitBtn.textContent = "Save target";
@@ -1652,16 +1697,12 @@
         ddBatchSavedBar.classList.remove("visible");
         deepDiveTicker.value = clean;
         qaSymbol.value = clean;
-        var existing = findAlertBySymbol(clean);
-        if (existing) {
-          qaTarget.value = String(existing.target);
-          qaDirection.value = existing.direction;
-          qaLabel.value = existing.label || "";
-          if (qaConvertToEur) qaConvertToEur.checked = Boolean(existing.convertToEur);
-        } else if (companyName) {
-          qaLabel.value = companyName;
-          if (qaConvertToEur) qaConvertToEur.checked = false;
-        }
+        var existingList = findAlertsBySymbol(clean);
+        var firstExisting = existingList[0] || null;
+        qaTarget.value = "";
+        qaDirection.value = "below";
+        qaLabel.value = (firstExisting && firstExisting.label) || companyName || "";
+        if (qaConvertToEur) qaConvertToEur.checked = false;
         renderDeepDiveBatchTray();
         syncQuickAddHint();
         syncAnalyzeHandoff();
@@ -1712,16 +1753,12 @@
       function openTargetFor(symbol) {
         var clean = String(symbol || "").trim().toUpperCase();
         qaSymbol.value = clean;
-        var existing = findAlertBySymbol(clean);
-        if (existing) {
-          qaTarget.value = String(existing.target);
-          qaDirection.value = existing.direction;
-          qaLabel.value = existing.label || "";
-          if (qaConvertToEur) qaConvertToEur.checked = Boolean(existing.convertToEur);
-        } else {
-          qaTarget.value = "";
-          if (qaConvertToEur) qaConvertToEur.checked = false;
-        }
+        var existingList = findAlertsBySymbol(clean);
+        var firstExisting = existingList[0] || null;
+        qaTarget.value = "";
+        qaDirection.value = "below";
+        qaLabel.value = (firstExisting && firstExisting.label) || "";
+        if (qaConvertToEur) qaConvertToEur.checked = false;
         syncQuickAddHint();
         navigate("watchlist");
         setTargetDrawer(true);
@@ -1739,6 +1776,9 @@
       });
 
       qaSymbol.addEventListener("input", syncQuickAddHint);
+      qaTarget.addEventListener("input", syncQuickAddHint);
+      qaDirection.addEventListener("change", syncQuickAddHint);
+      if (qaConvertToEur) qaConvertToEur.addEventListener("change", syncQuickAddHint);
 
       handoffBtn.addEventListener("click", function () {
         var list = getEffectiveDeepDiveTickers();
@@ -2244,7 +2284,7 @@
           showcaseTitle.firstChild.textContent = "Live watchlist snapshot ";
           showcaseBadge.textContent = String(checkedAlerts.length);
           showcaseNote.textContent = "Latest prices compared against your targets";
-          var alertsKey = "alerts:" + checkedAlerts.map(function (a) { return a.name + ":" + a.price; }).join(",");
+          var alertsKey = "alerts:" + checkedAlerts.map(function (a) { return a.name + ":" + a.direction + ":" + a.target + ":" + a.price; }).join(",");
           if (lastRenderedShowcaseKey !== alertsKey) {
             lastRenderedShowcaseKey = alertsKey;
             showcaseBody.innerHTML = "";
@@ -2540,7 +2580,10 @@
         var copy = list.slice();
         if (state.watchlistSort === "symbol") {
           copy.sort(function (a, b) {
-            return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+            var symCmp = String(a.symbol || "").localeCompare(String(b.symbol || ""));
+            if (symCmp !== 0) return symCmp;
+            if (a.direction !== b.direction) return a.direction === "below" ? -1 : 1;
+            return Number(a.target || 0) - Number(b.target || 0);
           });
           return copy;
         }
@@ -2735,6 +2778,10 @@
         if (mergeReplaceWarning) mergeReplaceWarning.style.display = "none";
       }
 
+      function getConflictKey(c) {
+        return (c && c.key) || getAlertKey(c && c.incoming);
+      }
+
       function getSelectedMergePayload() {
         var p = mergeState.preview;
         if (!p) return { items: [], newCount: 0, updateCount: 0, keepIdenticalCount: 0 };
@@ -2744,14 +2791,20 @@
         var keepIdenticalCount = 0;
 
         (p.added || []).forEach(function (item) {
-          if (mergeState.selectedNew[item.symbol]) {
+          var key = getAlertKey(item);
+          if (mergeState.selectedNew[key]) {
             items.push(item);
             newCount++;
           }
         });
         (p.conflicts || []).forEach(function (c) {
-          if (mergeState.selectedConflicts[c.symbol]) {
-            items.push(c.incoming);
+          var key = getConflictKey(c);
+          if (mergeState.selectedConflicts[key]) {
+            items.push(
+              Object.assign({}, c.incoming, {
+                originalKey: c.currentKey || getAlertKey(c.current)
+              })
+            );
             updateCount++;
           } else if (mergeState.mode === "replace") {
             items.push(c.current);
@@ -2759,7 +2812,8 @@
         });
         (p.identical || []).forEach(function (item) {
           if (mergeState.mode === "replace") {
-            if (mergeState.selectedIdentical[item.symbol]) {
+            var key = getAlertKey(item);
+            if (mergeState.selectedIdentical[key]) {
               items.push(item);
               keepIdenticalCount++;
             }
@@ -2786,20 +2840,25 @@
 
         if (mergeReplaceWarning) {
           if (mergeState.mode === "replace") {
-            var keepSyms = {};
-            sel.items.forEach(function (it) { keepSyms[String(it.symbol || "").toUpperCase()] = true; });
-            var droppedSyms = [];
-            (state.alerts || []).forEach(function (cur) {
-              var sym = String(cur.symbol || "").toUpperCase();
-              if (sym && !keepSyms[sym]) droppedSyms.push(sym);
+            var keepKeys = {};
+            sel.items.forEach(function (it) {
+              keepKeys[getAlertKey(it)] = true;
+              if (it.originalKey) keepKeys[String(it.originalKey)] = true;
             });
-            if (droppedSyms.length > 0) {
-              var shownSyms = droppedSyms.slice(0, 6).join(", ") + (droppedSyms.length > 6 ? ", …" : "");
+            var droppedLabels = [];
+            (state.alerts || []).forEach(function (cur) {
+              var k = getAlertKey(cur);
+              if (k && !keepKeys[k]) {
+                droppedLabels.push(cur.symbol + " " + formatAlertTargetBrief(cur));
+              }
+            });
+            if (droppedLabels.length > 0) {
+              var shownLabels = droppedLabels.slice(0, 6).join(", ") + (droppedLabels.length > 6 ? ", …" : "");
               mergeReplaceWarning.style.display = "block";
               mergeReplaceWarning.textContent =
-                "Warning: Replace mode will remove " + droppedSyms.length +
-                " stock" + (droppedSyms.length === 1 ? "" : "s") +
-                " (" + shownSyms + ") from your current watchlist.";
+                "Warning: Replace mode will remove " + droppedLabels.length +
+                " alert" + (droppedLabels.length === 1 ? "" : "s") +
+                " (" + shownLabels + ") from your current watchlist.";
             } else {
               mergeReplaceWarning.style.display = "none";
             }
@@ -2814,7 +2873,7 @@
             applyWatchlistMergeBtn.textContent =
               sel.items.length > 0
                 ? "Replace watchlist (" + sel.items.length + ")"
-                : "Select at least 1 stock";
+                : "Select at least 1 alert";
             applyWatchlistMergeBtn.className = "btn btn-danger-solid btn-sm";
           } else {
             var totalChanges = sel.newCount + sel.updateCount;
@@ -2833,7 +2892,7 @@
 
         if (mergeSelectionHint) {
           if (mergeState.mode === "replace") {
-            mergeSelectionHint.textContent = "Your watchlist will contain " + sel.items.length + " selected stock(s).";
+            mergeSelectionHint.textContent = "Your watchlist will contain " + sel.items.length + " selected alert(s).";
           } else if ((p.added || []).length === 0 && (p.conflicts || []).length === 0) {
             mergeSelectionHint.textContent = "Everything in this import already matches your watchlist.";
           } else {
@@ -2854,13 +2913,13 @@
         mergeState.selectedIdentical = {};
 
         (p.added || []).forEach(function (item) {
-          mergeState.selectedNew[item.symbol] = true;
+          mergeState.selectedNew[getAlertKey(item)] = true;
         });
         (p.conflicts || []).forEach(function (c) {
-          mergeState.selectedConflicts[c.symbol] = preset === "add_and_update" || preset === "replace";
+          mergeState.selectedConflicts[getConflictKey(c)] = preset === "add_and_update" || preset === "replace";
         });
         (p.identical || []).forEach(function (item) {
-          mergeState.selectedIdentical[item.symbol] = true;
+          mergeState.selectedIdentical[getAlertKey(item)] = true;
         });
 
         renderMergePreview();
@@ -2895,17 +2954,18 @@
 
         mergePreviewBody.innerHTML = "";
 
-        // 1. New stocks
+        // 1. New alerts
         if (added.length > 0) {
           var newSec = document.createElement("div");
           newSec.className = "merge-section";
           var newHead = document.createElement("div");
           newHead.className = "merge-section-head";
-          newHead.textContent = "New stocks (" + added.length + ")";
+          newHead.textContent = "New alerts (" + added.length + ")";
           newSec.appendChild(newHead);
 
           added.forEach(function (item) {
-            var checked = Boolean(mergeState.selectedNew[item.symbol]);
+            var itemKey = getAlertKey(item);
+            var checked = Boolean(mergeState.selectedNew[itemKey]);
             var row = document.createElement("label");
             row.className = "merge-item-row" + (checked ? " selected-new" : "");
 
@@ -2913,7 +2973,7 @@
             chk.type = "checkbox";
             chk.checked = checked;
             chk.addEventListener("change", function () {
-              mergeState.selectedNew[item.symbol] = chk.checked;
+              mergeState.selectedNew[itemKey] = chk.checked;
               row.classList.toggle("selected-new", chk.checked);
               tag.className = "merge-status-tag " + (chk.checked ? "add" : "keep");
               tag.textContent = chk.checked ? "Will add" : "Skip";
@@ -2952,7 +3012,7 @@
           mergePreviewBody.appendChild(newSec);
         }
 
-        // 2. Conflicts (same symbol, different target/direction/EUR/label)
+        // 2. Conflicts (same symbol + direction, different target/EUR/label)
         if (conflicts.length > 0) {
           var confSec = document.createElement("div");
           confSec.className = "merge-section";
@@ -2962,7 +3022,8 @@
           confSec.appendChild(confHead);
 
           conflicts.forEach(function (c) {
-            var checked = Boolean(mergeState.selectedConflicts[c.symbol]);
+            var confKey = getConflictKey(c);
+            var checked = Boolean(mergeState.selectedConflicts[confKey]);
             var row = document.createElement("label");
             row.className = "merge-item-row" + (checked ? " selected-conflict" : "");
 
@@ -2970,7 +3031,7 @@
             chk.type = "checkbox";
             chk.checked = checked;
             chk.addEventListener("change", function () {
-              mergeState.selectedConflicts[c.symbol] = chk.checked;
+              mergeState.selectedConflicts[confKey] = chk.checked;
               row.classList.toggle("selected-conflict", chk.checked);
               tag.className = "merge-status-tag " + (chk.checked ? "update" : "keep");
               tag.textContent = chk.checked ? "Update to theirs" : "Keep mine";
@@ -3023,7 +3084,7 @@
           mergePreviewBody.appendChild(confSec);
         }
 
-        // 3. Identical stocks
+        // 3. Identical alerts
         if (identical.length > 0) {
           var idSec = document.createElement("div");
           idSec.className = "merge-section";
@@ -3037,14 +3098,15 @@
 
           if (mergeState.mode === "replace") {
             identical.forEach(function (item) {
-              var checked = Boolean(mergeState.selectedIdentical[item.symbol]);
+              var itemKey = getAlertKey(item);
+              var checked = Boolean(mergeState.selectedIdentical[itemKey]);
               var row = document.createElement("label");
               row.className = "merge-item-row";
               var chk = document.createElement("input");
               chk.type = "checkbox";
               chk.checked = checked;
               chk.addEventListener("change", function () {
-                mergeState.selectedIdentical[item.symbol] = chk.checked;
+                mergeState.selectedIdentical[itemKey] = chk.checked;
                 tag.textContent = chk.checked ? "Keep" : "Remove";
                 updateMergeFooterAndPresets();
               });
@@ -3362,22 +3424,27 @@
         }
       }
 
-      async function deleteAlert(symbol) {
+      async function deleteAlert(alert) {
+        var alertKey = getAlertKey(alert);
         try {
-          var res = await apiJson("/api/alerts/" + encodeURIComponent(symbol), {
+          var res = await apiJson("/api/alerts/" + encodeURIComponent(alertKey), {
             method: "DELETE"
           });
           state.alerts = res.alerts;
-          state.deletingSymbol = null;
+          state.deletingAlertKey = null;
           renderAlerts();
           syncQuickAddHint();
-          showToast("Removed " + symbol + " from watchlist", "info");
+          showToast(
+            "Removed " + alert.symbol + " (" + formatAlertTargetBrief(alert) + ") from watchlist",
+            "info"
+          );
         } catch (err) {
           showToast(err.message, "error");
         }
       }
 
       function buildEditRow(alert) {
+        var alertKey = getAlertKey(alert);
         var tr = document.createElement("tr");
         tr.className = "editing-row";
 
@@ -3411,6 +3478,7 @@
           }
           saveInlineAlert(
             {
+              originalKey: alertKey,
               originalSymbol: alert.symbol,
               symbol: sym,
               label: lblInput.value.trim(),
@@ -3419,13 +3487,13 @@
               convertToEur: eurChk.checked
             },
             function () {
-              state.editingSymbol = null;
+              state.editingAlertKey = null;
             }
           );
         }
 
         function cancelRow() {
-          state.editingSymbol = null;
+          state.editingAlertKey = null;
           renderAlerts();
         }
 
@@ -3485,8 +3553,8 @@
         }
 
         getSortedAlerts(state.alerts).forEach(function (alert) {
-          var symKey = String(alert.symbol || "").toUpperCase();
-          if (state.editingSymbol === symKey) {
+          var alertKey = getAlertKey(alert);
+          if (state.editingAlertKey === alertKey) {
             alertsTbody.appendChild(buildEditRow(alert));
             return;
           }
@@ -3556,13 +3624,13 @@
           var actWrap = document.createElement("div");
           actWrap.className = "row-actions";
 
-          if (state.deletingSymbol === symKey) {
+          if (state.deletingAlertKey === alertKey) {
             var confirmBtn = document.createElement("button");
             confirmBtn.type = "button";
             confirmBtn.className = "btn btn-danger-solid btn-sm";
             confirmBtn.textContent = "Confirm";
             confirmBtn.addEventListener("click", function () {
-              deleteAlert(alert.symbol);
+              deleteAlert(alert);
             });
 
             var cancelDelBtn = document.createElement("button");
@@ -3570,7 +3638,7 @@
             cancelDelBtn.className = "btn btn-ghost btn-sm";
             cancelDelBtn.textContent = "Cancel";
             cancelDelBtn.addEventListener("click", function () {
-              state.deletingSymbol = null;
+              state.deletingAlertKey = null;
               renderAlerts();
             });
 
@@ -3590,8 +3658,8 @@
             editBtn.className = "btn btn-ghost btn-sm";
             editBtn.textContent = "Edit";
             editBtn.addEventListener("click", function () {
-              state.deletingSymbol = null;
-              state.editingSymbol = symKey;
+              state.deletingAlertKey = null;
+              state.editingAlertKey = alertKey;
               renderAlerts();
               var inp = document.getElementById("editSymInput");
               if (inp) inp.focus();
@@ -3602,8 +3670,8 @@
             delBtn.className = "btn btn-danger btn-sm";
             delBtn.textContent = "Delete";
             delBtn.addEventListener("click", function () {
-              state.editingSymbol = null;
-              state.deletingSymbol = symKey;
+              state.editingAlertKey = null;
+              state.deletingAlertKey = alertKey;
               renderAlerts();
             });
 
@@ -4376,6 +4444,7 @@
         if (Number.isFinite(tNum) && tNum > 0) qaTarget.value = String(tNum);
         qaDirection.value = "below";
         qaLabel.value = activeReportSummary.company || activeReportSummary.symbol;
+        if (qaConvertToEur) qaConvertToEur.checked = false;
         syncQuickAddHint();
         navigate("watchlist");
         setTargetDrawer(true);
@@ -4944,6 +5013,7 @@
               if (Number.isFinite(tNum) && tNum > 0) qaTarget.value = String(tNum);
               qaDirection.value = "below";
               qaLabel.value = r.company || r.symbol;
+              if (qaConvertToEur) qaConvertToEur.checked = false;
               syncQuickAddHint();
               navigate("watchlist");
               setTargetDrawer(true);

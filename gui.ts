@@ -39,6 +39,7 @@ import {
   applyWatchlistMerge,
   diffWatchlistImport,
   exportWatchlistBundle,
+  getAlertKey,
   loadAlertState,
   loadAlerts,
   normalizeAlertResponse,
@@ -49,6 +50,7 @@ import {
   type AlertDirection,
   type PriceAlert,
   type ShareableAlert,
+  type WatchlistMergeItem,
 } from "./src/alerts_store.ts";
 import { refreshWatchlistPrices } from "./src/market_data.ts";
 import { createJobManager } from "./src/job_runner.ts";
@@ -1003,7 +1005,7 @@ const server = createServer(async (req, res) => {
         sendJson(res, 400, { error: "Select at least one stock to apply." });
         return;
       }
-      const items: ShareableAlert[] = [];
+      const items: WatchlistMergeItem[] = [];
       for (const raw of body.items) {
         const clean = sanitizeShareableAlert(raw);
         if (!clean) {
@@ -1012,7 +1014,11 @@ const server = createServer(async (req, res) => {
           });
           return;
         }
-        items.push(clean);
+        const origKeyRaw =
+          raw && typeof raw === "object" && typeof (raw as Record<string, unknown>).originalKey === "string"
+            ? String((raw as Record<string, unknown>).originalKey).trim()
+            : "";
+        items.push(origKeyRaw ? { ...clean, originalKey: origKeyRaw } : clean);
       }
 
       const store = loadAlerts({ throwOnCorrupt: true });
@@ -1066,21 +1072,41 @@ const server = createServer(async (req, res) => {
       }
       const direction: AlertDirection = directionRaw;
       const labelInput = String(body.label ?? "").trim();
+      const originalKey = String(body.originalKey ?? "").trim();
       const originalSymbol = String(body.originalSymbol ?? "").trim().toUpperCase();
 
       const store = loadAlerts({ throwOnCorrupt: true });
-      const origIdx = originalSymbol
-        ? store.list.findIndex(
-            (a) => String(a.symbol ?? "").toUpperCase() === originalSymbol
-          )
-        : -1;
-      const symIdx = store.list.findIndex(
-        (a) => String(a.symbol ?? "").toUpperCase() === symbol
-      );
+      let origIdx = -1;
+      if (originalKey) {
+        origIdx = store.list.findIndex(
+          (a) => getAlertKey(a).toUpperCase() === originalKey.toUpperCase()
+        );
+      } else if (originalSymbol) {
+        origIdx = store.list.findIndex(
+          (a) => String(a.symbol ?? "").toUpperCase() === originalSymbol
+        );
+      }
 
-      const targetIdx = origIdx >= 0 ? origIdx : symIdx;
+      const effectiveConvertToEur =
+        typeof body.convertToEur === "boolean"
+          ? body.convertToEur
+          : origIdx >= 0
+          ? Boolean(store.list[origIdx].convertToEur)
+          : false;
+      const nextKey = getAlertKey({
+        symbol,
+        direction,
+        target,
+        convertToEur: effectiveConvertToEur,
+      });
+      const exactIdx = store.list.findIndex((a) => getAlertKey(a) === nextKey);
+
+      const targetIdx = origIdx >= 0 ? origIdx : exactIdx;
       const existing = targetIdx >= 0 ? store.list[targetIdx] : null;
-      const label = labelInput || existing?.label || symbol;
+      const fallbackSameSymLabel = store.list.find(
+        (a) => String(a.symbol ?? "").toUpperCase() === symbol && a.label
+      )?.label;
+      const label = labelInput || existing?.label || fallbackSameSymLabel || symbol;
 
       const updatedEntry: PriceAlert = {
         ...(existing ? { ...existing } : {}),
@@ -1089,16 +1115,14 @@ const server = createServer(async (req, res) => {
         target,
         direction,
       };
-      if (typeof body.convertToEur === "boolean") {
-        if (body.convertToEur) updatedEntry.convertToEur = true;
-        else delete updatedEntry.convertToEur;
-      }
+      if (effectiveConvertToEur) updatedEntry.convertToEur = true;
+      else delete updatedEntry.convertToEur;
 
       let action: "added" | "updated";
       if (targetIdx >= 0) {
         store.list[targetIdx] = updatedEntry;
-        if (origIdx >= 0 && symIdx >= 0 && symIdx !== origIdx) {
-          store.list.splice(symIdx, 1);
+        if (origIdx >= 0 && exactIdx >= 0 && exactIdx !== origIdx) {
+          store.list.splice(exactIdx, 1);
         }
         action = "updated";
       } else {
@@ -1110,7 +1134,11 @@ const server = createServer(async (req, res) => {
       const st = loadAlertState();
       sendJson(res, 200, {
         action,
-        alert: { ...updatedEntry, convertToEur: Boolean(updatedEntry.convertToEur) },
+        alert: {
+          ...updatedEntry,
+          alertKey: getAlertKey(updatedEntry),
+          convertToEur: Boolean(updatedEntry.convertToEur),
+        },
         alerts: normalizeAlertResponse(store.list, st.lastQuotes),
       });
       return;
@@ -1119,21 +1147,27 @@ const server = createServer(async (req, res) => {
     if (method === "DELETE" && pathname.startsWith("/api/alerts/")) {
       const decoded = safeDecodeSegment(pathname.slice("/api/alerts/".length));
       if (!decoded) {
-        sendJson(res, 400, { error: "Invalid symbol encoding." });
+        sendJson(res, 400, { error: "Invalid alert identifier encoding." });
         return;
       }
-      const symbol = decoded.trim().toUpperCase();
-      if (!symbol) {
-        sendJson(res, 400, { error: "Missing symbol." });
+      const rawParam = decoded.trim();
+      const upperParam = rawParam.toUpperCase();
+      if (!rawParam) {
+        sendJson(res, 400, { error: "Missing alert identifier." });
         return;
       }
 
       const store = loadAlerts({ throwOnCorrupt: true });
-      const idx = store.list.findIndex(
-        (a) => String(a.symbol ?? "").toUpperCase() === symbol
+      let idx = store.list.findIndex(
+        (a) => getAlertKey(a).toUpperCase() === upperParam
       );
       if (idx < 0) {
-        sendJson(res, 404, { error: `Alert for ${symbol} not found.` });
+        idx = store.list.findIndex(
+          (a) => String(a.symbol ?? "").toUpperCase() === upperParam
+        );
+      }
+      if (idx < 0) {
+        sendJson(res, 404, { error: `Alert ${rawParam} not found.` });
         return;
       }
 
@@ -1142,6 +1176,7 @@ const server = createServer(async (req, res) => {
       const st = loadAlertState();
       sendJson(res, 200, {
         removed: removed.symbol,
+        removedKey: getAlertKey(removed),
         alerts: normalizeAlertResponse(store.list, st.lastQuotes),
       });
       return;

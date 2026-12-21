@@ -117,20 +117,51 @@ export function saveAlerts(store: AlertsStore): void {
   writeFileAtomic(ALERTS_FILE, JSON.stringify(payload, null, 2) + "\n");
 }
 
+export function getAlertKey(item: {
+  symbol?: unknown;
+  direction?: unknown;
+  target?: unknown;
+  convertToEur?: unknown;
+}): string {
+  const sym = String(item.symbol ?? "").trim().toUpperCase();
+  const dir: AlertDirection = item.direction === "above" ? "above" : "below";
+  const tgt = Number(item.target);
+  const tgtStr = Number.isFinite(tgt) ? String(tgt) : String(item.target ?? "").trim();
+  const cur = Boolean(item.convertToEur) ? "EUR" : "NATIVE";
+  return `${sym}|${dir}|${tgtStr}|${cur}`;
+}
+
+export function getQuoteCacheKey(symbol: string, convertToEur?: boolean): string {
+  const sym = String(symbol ?? "").trim().toUpperCase();
+  return Boolean(convertToEur) ? `${sym}|EUR` : sym;
+}
+
 export function normalizeAlertResponse(
   list: PriceAlert[],
   lastQuotes?: Record<string, AlertQuoteSnapshot>
-): Array<PriceAlert & { lastQuote?: AlertQuoteSnapshot | null }> {
+): Array<PriceAlert & { alertKey: string; lastQuote?: AlertQuoteSnapshot | null }> {
   return list.map((item) => {
     const sym = String(item.symbol ?? "").trim().toUpperCase();
-    const quote = lastQuotes?.[sym] ?? null;
+    const convertToEur = Boolean(item.convertToEur);
+    const cacheKey = getQuoteCacheKey(sym, convertToEur);
+    let quote = lastQuotes?.[cacheKey] ?? null;
+    if (!quote && lastQuotes?.[sym]) {
+      const legacy = lastQuotes[sym];
+      if (Boolean(legacy.convertedToEur) === convertToEur) {
+        quote = legacy;
+      }
+    } else if (quote && Boolean(quote.convertedToEur) !== convertToEur) {
+      // Guard against legacy sym-keyed EUR quotes colliding with a native-currency alert
+      quote = null;
+    }
     return {
       ...item,
+      alertKey: getAlertKey(item),
       symbol: String(item.symbol ?? "").trim(),
       label: item.label ?? "",
       direction: item.direction === "above" ? "above" : "below",
       target: Number(item.target),
-      convertToEur: Boolean(item.convertToEur),
+      convertToEur,
       ...(quote ? { lastQuote: quote } : {}),
     };
   });
@@ -197,10 +228,16 @@ export interface WatchlistShareBundle {
 export type WatchlistConflictField = "target" | "direction" | "currency" | "label";
 
 export interface WatchlistConflict {
+  key: string;
+  currentKey: string;
   symbol: string;
   current: ShareableAlert;
   incoming: ShareableAlert;
   changes: WatchlistConflictField[];
+}
+
+export interface WatchlistMergeItem extends ShareableAlert {
+  originalKey?: string;
 }
 
 export interface WatchlistDiffResult {
@@ -377,15 +414,16 @@ export function parseSharedWatchlistInput(input: {
       skippedInvalid++;
       continue;
     }
-    if (!deduped.has(clean.symbol) && deduped.size >= MAX_SHARED_ALERTS) {
+    const key = getAlertKey(clean);
+    if (!deduped.has(key) && deduped.size >= MAX_SHARED_ALERTS) {
       skippedInvalid++;
       continue;
     }
-    // Last valid entry wins on duplicate symbols
-    if (deduped.has(clean.symbol)) {
-      deduped.delete(clean.symbol);
+    // Last valid entry wins only on exact identical alerts (same symbol, direction, target, currency)
+    if (deduped.has(key)) {
+      deduped.delete(key);
     }
-    deduped.set(clean.symbol, clean);
+    deduped.set(key, clean);
   }
 
   const alerts = [...deduped.values()];
@@ -398,65 +436,126 @@ export function parseSharedWatchlistInput(input: {
   return { alerts, skippedInvalid };
 }
 
+function getSymbolDirectionBucket(item: { symbol: string; direction: AlertDirection }): string {
+  return `${item.symbol.toUpperCase()}|${item.direction}`;
+}
+
 export function diffWatchlistImport(
   current: PriceAlert[],
   incoming: ShareableAlert[]
 ): WatchlistDiffResult {
-  const currentMap = new Map<string, ShareableAlert>();
+  const currentEntries: Array<{ key: string; alert: ShareableAlert }> = [];
+  const currentByKey = new Map<string, { idx: number; alert: ShareableAlert }>();
   for (const item of current) {
     const clean = sanitizeShareableAlert(item);
-    if (clean) currentMap.set(clean.symbol, clean);
+    if (!clean) continue;
+    const key = getAlertKey(clean);
+    if (!currentByKey.has(key)) {
+      const idx = currentEntries.length;
+      currentEntries.push({ key, alert: clean });
+      currentByKey.set(key, { idx, alert: clean });
+    }
   }
+
+  const matchedCurrentIdx = new Set<number>();
+  const matchedIncomingIdx = new Set<number>();
 
   const added: ShareableAlert[] = [];
   const conflicts: WatchlistConflict[] = [];
   const identical: ShareableAlert[] = [];
-  const incomingSymbols = new Set<string>();
 
-  for (const inc of incoming) {
-    const sym = inc.symbol.toUpperCase();
-    incomingSymbols.add(sym);
-    const cur = currentMap.get(sym);
-    if (!cur) {
-      added.push(inc);
-      continue;
-    }
+  // Pass 1: exact alertKey matches (same symbol + direction + target + currency)
+  for (let i = 0; i < incoming.length; i++) {
+    const inc = incoming[i];
+    const incKey = getAlertKey(inc);
+    const hit = currentByKey.get(incKey);
+    if (!hit || matchedCurrentIdx.has(hit.idx)) continue;
 
-    const changes: WatchlistConflictField[] = [];
-    if (Math.abs(cur.target - inc.target) > 1e-9) changes.push("target");
-    if (cur.direction !== inc.direction) changes.push("direction");
-    if (Boolean(cur.convertToEur) !== Boolean(inc.convertToEur)) changes.push("currency");
-    if ((cur.label || cur.symbol) !== (inc.label || inc.symbol)) changes.push("label");
+    matchedCurrentIdx.add(hit.idx);
+    matchedIncomingIdx.add(i);
 
-    if (changes.length > 0) {
+    const cur = hit.alert;
+    if ((cur.label || cur.symbol) !== (inc.label || inc.symbol)) {
       conflicts.push({
+        key: incKey,
+        currentKey: incKey,
         symbol: inc.symbol,
         current: cur,
         incoming: inc,
-        changes,
+        changes: ["label"],
       });
     } else {
       identical.push(inc);
     }
   }
 
-  let existingOnlyCount = 0;
-  for (const sym of currentMap.keys()) {
-    if (!incomingSymbols.has(sym)) existingOnlyCount++;
+  // Pass 2: 1-to-1 same (symbol, direction) unmatched entries become conflicts;
+  // different direction on the same symbol or additional targets become new alerts.
+  const unmatchedCurrentByBucket = new Map<string, number[]>();
+  for (let cIdx = 0; cIdx < currentEntries.length; cIdx++) {
+    if (matchedCurrentIdx.has(cIdx)) continue;
+    const bucket = getSymbolDirectionBucket(currentEntries[cIdx].alert);
+    const arr = unmatchedCurrentByBucket.get(bucket) ?? [];
+    arr.push(cIdx);
+    unmatchedCurrentByBucket.set(bucket, arr);
   }
+
+  const unmatchedIncomingByBucket = new Map<string, number[]>();
+  for (let i = 0; i < incoming.length; i++) {
+    if (matchedIncomingIdx.has(i)) continue;
+    const bucket = getSymbolDirectionBucket(incoming[i]);
+    const arr = unmatchedIncomingByBucket.get(bucket) ?? [];
+    arr.push(i);
+    unmatchedIncomingByBucket.set(bucket, arr);
+  }
+
+  for (let i = 0; i < incoming.length; i++) {
+    if (matchedIncomingIdx.has(i)) continue;
+    const inc = incoming[i];
+    const bucket = getSymbolDirectionBucket(inc);
+    const curIndices = unmatchedCurrentByBucket.get(bucket) ?? [];
+    const incIndices = unmatchedIncomingByBucket.get(bucket) ?? [];
+
+    if (curIndices.length === 1 && incIndices.length === 1) {
+      const cIdx = curIndices[0];
+      const curEntry = currentEntries[cIdx];
+      const cur = curEntry.alert;
+      matchedCurrentIdx.add(cIdx);
+      matchedIncomingIdx.add(i);
+
+      const changes: WatchlistConflictField[] = [];
+      if (Math.abs(cur.target - inc.target) > 1e-9) changes.push("target");
+      if (cur.direction !== inc.direction) changes.push("direction");
+      if (Boolean(cur.convertToEur) !== Boolean(inc.convertToEur)) changes.push("currency");
+      if ((cur.label || cur.symbol) !== (inc.label || inc.symbol)) changes.push("label");
+
+      conflicts.push({
+        key: getAlertKey(inc),
+        currentKey: curEntry.key,
+        symbol: inc.symbol,
+        current: cur,
+        incoming: inc,
+        changes,
+      });
+    } else {
+      added.push(inc);
+    }
+  }
+
+  const existingOnlyCount = currentEntries.length - matchedCurrentIdx.size;
 
   return {
     added,
     conflicts,
     identical,
-    existingCount: currentMap.size,
+    existingCount: currentEntries.length,
     existingOnlyCount,
   };
 }
 
 export function applyWatchlistMerge(
   store: AlertsStore,
-  opts: { mode: "merge" | "replace"; items: ShareableAlert[] }
+  opts: { mode: "merge" | "replace"; items: WatchlistMergeItem[] }
 ): {
   addedCount: number;
   updatedCount: number;
@@ -468,20 +567,46 @@ export function applyWatchlistMerge(
   let removedCount = 0;
 
   if (opts.mode === "replace") {
-    const existingMap = new Map<string, PriceAlert>();
-    for (const row of store.list) {
-      const sym = String(row.symbol ?? "").trim().toUpperCase();
-      if (sym) existingMap.set(sym, row);
-    }
+    const existingRows = store.list.map((row, idx) => ({
+      idx,
+      row,
+      clean: sanitizeShareableAlert(row),
+      key: getAlertKey(row),
+    }));
+    const claimedExisting = new Set<number>();
 
     const nextList: PriceAlert[] = [];
-    const seen = new Set<string>();
+    const seenKeys = new Set<string>();
     for (const item of opts.items) {
-      const sym = item.symbol.toUpperCase();
-      if (seen.has(sym)) continue;
-      seen.add(sym);
-      const prev = existingMap.get(sym);
-      if (prev) {
+      const itemKey = getAlertKey(item);
+      if (seenKeys.has(itemKey)) continue;
+      seenKeys.add(itemKey);
+
+      // Match existing row: exact key -> explicit originalKey -> unique unclaimed (symbol, direction)
+      let match = existingRows.find(
+        (e) => !claimedExisting.has(e.idx) && e.key === itemKey
+      );
+      if (!match && item.originalKey) {
+        match = existingRows.find(
+          (e) => !claimedExisting.has(e.idx) && e.key === item.originalKey
+        );
+      }
+      if (!match) {
+        const bucket = getSymbolDirectionBucket(item);
+        const bucketMatches = existingRows.filter(
+          (e) =>
+            !claimedExisting.has(e.idx) &&
+            e.clean &&
+            getSymbolDirectionBucket(e.clean) === bucket
+        );
+        if (bucketMatches.length === 1) {
+          match = bucketMatches[0];
+        }
+      }
+
+      if (match) {
+        claimedExisting.add(match.idx);
+        const prev = match.row;
         const entry: PriceAlert = {
           ...prev,
           symbol: item.symbol,
@@ -493,7 +618,7 @@ export function applyWatchlistMerge(
         else delete entry.convertToEur;
         nextList.push(entry);
 
-        const prevClean = sanitizeShareableAlert(prev);
+        const prevClean = match.clean;
         const changed =
           !prevClean ||
           Math.abs(prevClean.target - item.target) > 1e-9 ||
@@ -514,9 +639,7 @@ export function applyWatchlistMerge(
       }
     }
 
-    for (const sym of existingMap.keys()) {
-      if (!seen.has(sym)) removedCount++;
-    }
+    removedCount = Math.max(0, existingRows.length - claimedExisting.size);
 
     // Mutate store.list in place so object-schema store.root[store.key] stays linked
     store.list.splice(0, store.list.length, ...nextList);
@@ -528,14 +651,69 @@ export function applyWatchlistMerge(
     };
   }
 
-  // Merge mode
-  for (const item of opts.items) {
-    const sym = item.symbol.toUpperCase();
-    const idx = store.list.findIndex(
-      (a) => String(a.symbol ?? "").trim().toUpperCase() === sym
-    );
+  // Merge mode:
+  // 1. Pre-identify exact key matches and explicit originalKey targets so multi-alert
+  //    imports on the same symbol don't accidentally clobber already-matching alerts.
+  const exactClaimedExisting = new Set<number>();
+  const itemDirectTarget = new Map<number, number>();
+  for (let i = 0; i < opts.items.length; i++) {
+    const item = opts.items[i];
+    const itemKey = getAlertKey(item);
+    let idx = -1;
+    if (item.originalKey) {
+      idx = store.list.findIndex(
+        (a, rIdx) => !exactClaimedExisting.has(rIdx) && getAlertKey(a) === item.originalKey
+      );
+    }
+    if (idx < 0) {
+      idx = store.list.findIndex(
+        (a, rIdx) => !exactClaimedExisting.has(rIdx) && getAlertKey(a) === itemKey
+      );
+    }
     if (idx >= 0) {
-      const existing = store.list[idx];
+      exactClaimedExisting.add(idx);
+      itemDirectTarget.set(i, idx);
+    }
+  }
+
+  // Count remaining unmatched existing and incoming entries per (symbol, direction)
+  const unmatchedExistingByBucket = new Map<string, number[]>();
+  for (let rIdx = 0; rIdx < store.list.length; rIdx++) {
+    if (exactClaimedExisting.has(rIdx)) continue;
+    const clean = sanitizeShareableAlert(store.list[rIdx]);
+    if (!clean) continue;
+    const bucket = getSymbolDirectionBucket(clean);
+    const arr = unmatchedExistingByBucket.get(bucket) ?? [];
+    arr.push(rIdx);
+    unmatchedExistingByBucket.set(bucket, arr);
+  }
+
+  const unmatchedIncomingByBucket = new Map<string, number[]>();
+  for (let i = 0; i < opts.items.length; i++) {
+    if (itemDirectTarget.has(i)) continue;
+    const bucket = getSymbolDirectionBucket(opts.items[i]);
+    const arr = unmatchedIncomingByBucket.get(bucket) ?? [];
+    arr.push(i);
+    unmatchedIncomingByBucket.set(bucket, arr);
+  }
+
+  const indicesToRemove = new Set<number>();
+
+  for (let i = 0; i < opts.items.length; i++) {
+    const item = opts.items[i];
+    let targetIdx = itemDirectTarget.get(i) ?? -1;
+
+    if (targetIdx < 0 && !item.originalKey) {
+      const bucket = getSymbolDirectionBucket(item);
+      const curIndices = unmatchedExistingByBucket.get(bucket) ?? [];
+      const incIndices = unmatchedIncomingByBucket.get(bucket) ?? [];
+      if (curIndices.length === 1 && incIndices.length === 1) {
+        targetIdx = curIndices[0];
+      }
+    }
+
+    if (targetIdx >= 0 && !indicesToRemove.has(targetIdx)) {
+      const existing = store.list[targetIdx];
       const entry: PriceAlert = {
         ...existing,
         symbol: item.symbol,
@@ -545,18 +723,52 @@ export function applyWatchlistMerge(
       };
       if (item.convertToEur) entry.convertToEur = true;
       else delete entry.convertToEur;
-      store.list[idx] = entry;
+      store.list[targetIdx] = entry;
       updatedCount++;
+
+      // If updating created an exact duplicate of another existing alert, drop the other row
+      const newKey = getAlertKey(entry);
+      for (let otherIdx = 0; otherIdx < store.list.length; otherIdx++) {
+        if (otherIdx !== targetIdx && !indicesToRemove.has(otherIdx) && getAlertKey(store.list[otherIdx]) === newKey) {
+          indicesToRemove.add(otherIdx);
+        }
+      }
     } else {
-      const entry: PriceAlert = {
-        symbol: item.symbol,
-        label: item.label || item.symbol,
-        target: item.target,
-        direction: item.direction,
-      };
-      if (item.convertToEur) entry.convertToEur = true;
-      store.list.push(entry);
-      addedCount++;
+      const itemKey = getAlertKey(item);
+      const dupIdx = store.list.findIndex(
+        (a, rIdx) => !indicesToRemove.has(rIdx) && getAlertKey(a) === itemKey
+      );
+      if (dupIdx >= 0) {
+        const existing = store.list[dupIdx];
+        const entry: PriceAlert = {
+          ...existing,
+          symbol: item.symbol,
+          label: item.label || existing.label || item.symbol,
+          target: item.target,
+          direction: item.direction,
+        };
+        if (item.convertToEur) entry.convertToEur = true;
+        else delete entry.convertToEur;
+        store.list[dupIdx] = entry;
+        updatedCount++;
+      } else {
+        const entry: PriceAlert = {
+          symbol: item.symbol,
+          label: item.label || item.symbol,
+          target: item.target,
+          direction: item.direction,
+        };
+        if (item.convertToEur) entry.convertToEur = true;
+        store.list.push(entry);
+        addedCount++;
+      }
+    }
+  }
+
+  if (indicesToRemove.size > 0) {
+    const sortedRemove = [...indicesToRemove].sort((a, b) => b - a);
+    for (const rIdx of sortedRemove) {
+      store.list.splice(rIdx, 1);
     }
   }
 

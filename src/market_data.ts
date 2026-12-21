@@ -1,6 +1,10 @@
 import { fetchWithTimeout } from "./platform.ts";
 import { normalizeCurrencyAndPrice } from "./screener_core.ts";
-import type { AlertQuoteSnapshot, PriceAlert } from "./alerts_store.ts";
+import {
+  getQuoteCacheKey,
+  type AlertQuoteSnapshot,
+  type PriceAlert,
+} from "./alerts_store.ts";
 
 function roundPrice(v: number): number {
   const abs = Math.abs(v);
@@ -104,21 +108,32 @@ export async function refreshWatchlistPrices(
   refreshedCount: number;
 }> {
   const updatedQuotes: Record<string, AlertQuoteSnapshot> = {};
+  const rawQuotes = new Map<string, LatestPriceResult | null>();
   const fxRates = new Map<string, number>();
-  let refreshedCount = 0;
+  const refreshedSymbols = new Set<string>();
 
   for (const item of watchlist) {
     const symKey = String(item.symbol ?? "").trim().toUpperCase();
     if (!symKey) continue;
 
-    const quote = await fetchLatestPrice(symKey, 12_000, { includeSparkline: true });
+    const convertToEur = Boolean(item.convertToEur);
+    const cacheKey = getQuoteCacheKey(symKey, convertToEur);
+    if (updatedQuotes[cacheKey]) continue;
+
+    let quote: LatestPriceResult | null;
+    if (rawQuotes.has(symKey)) {
+      quote = rawQuotes.get(symKey) ?? null;
+    } else {
+      quote = await fetchLatestPrice(symKey, 12_000, { includeSparkline: true });
+      rawQuotes.set(symKey, quote);
+    }
     if (!quote) continue;
 
     let price = quote.price;
     let effectiveCurrency = quote.currency;
-    let sparkline = quote.sparkline;
+    let sparkline = quote.sparkline ? [...quote.sparkline] : undefined;
 
-    if (item.convertToEur && quote.currency !== "EUR") {
+    if (convertToEur && quote.currency !== "EUR") {
       const pair = `EUR${quote.currency}=X`;
       let rate = fxRates.get(pair) ?? null;
       if (rate === null) {
@@ -138,15 +153,15 @@ export async function refreshWatchlistPrices(
       effectiveCurrency = "EUR";
     }
 
-    updatedQuotes[symKey] = {
+    updatedQuotes[cacheKey] = {
       price,
       currency: effectiveCurrency,
       checkedAt: new Date().toISOString(),
-      convertedToEur: Boolean(item.convertToEur),
+      convertedToEur: convertToEur,
       ...(sparkline && sparkline.length >= 2 ? { sparkline } : {}),
     };
-    refreshedCount++;
+    refreshedSymbols.add(symKey);
   }
 
-  return { updatedQuotes, refreshedCount };
+  return { updatedQuotes, refreshedCount: refreshedSymbols.size };
 }
