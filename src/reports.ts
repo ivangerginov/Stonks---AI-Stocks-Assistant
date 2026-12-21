@@ -1,0 +1,1415 @@
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+} from "node:fs";
+import { resolve } from "node:path";
+import {
+  REPORTS_DIR,
+  SKIPPED_REPORT_FILE,
+  STAGE2_FILE,
+  TEMPLATE_V13_FILE,
+} from "./config.ts";
+import { writeFileAtomic } from "./platform.ts";
+
+export interface Stage2Survivor {
+  symbol: string;
+  name: string;
+  field: string;
+  verdict: "PASS" | "WATCH";
+  reason: string;
+}
+
+export interface Stage2Report {
+  type: "stonks_stage2";
+  date: string;
+  savedAt: string;
+  survivors: Stage2Survivor[];
+}
+
+export interface LastScanSkippedReport {
+  date: string;
+  scannedAt: string;
+  region: string;
+  regionLabel: string;
+  totalScanned: number;
+  passedCount: number;
+  fallbackResolvedCount?: number;
+  secFallbackCount?: number;
+  skipped: Array<{
+    symbol: string;
+    name?: string;
+    region: string;
+    reason: string;
+  }>;
+}
+
+export interface DeepDiveSummary {
+  id: string;
+  symbol: string;
+  company: string;
+  asOfDate: string;
+  verdict: string;
+  polarity: "buy" | "watch" | "wait";
+  targetPrice: number | null;
+  currency: string;
+  format: "html" | "json";
+  savedAt: string;
+}
+
+export interface ComparisonSummary {
+  id: string;
+  date: string;
+  symbols: string[];
+  focus: string;
+  verdictType: string;
+  winnerSymbol: string;
+  headline: string;
+  savedAt: string;
+}
+
+export function ensureReportsDir(): void {
+  if (!existsSync(REPORTS_DIR)) {
+    mkdirSync(REPORTS_DIR, { recursive: true });
+  }
+}
+
+export function safeFileId(str: string): string {
+  return str.replace(/[^A-Za-z0-9._-]/g, "_").replace(/_+/g, "_");
+}
+
+export function escapeHtml(val: unknown): string {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&middot;/gi, "·");
+}
+
+export function stripHtmlTags(str: string): string {
+  return decodeHtmlEntities(str.replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Strip active content (scripts, iframes, embeds, event handlers, javascript: URIs)
+ * from legacy/pasted HTML reports so they are safe to display in the viewer.
+ */
+export function sanitizeRawHtmlReport(html: string): string {
+  return html
+    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/<script\b[^>]*\/?>/gi, "")
+    .replace(/<iframe\b[\s\S]*?<\/iframe\s*>/gi, "")
+    .replace(/<iframe\b[^>]*\/?>/gi, "")
+    .replace(/<object\b[\s\S]*?<\/object\s*>/gi, "")
+    .replace(/<object\b[^>]*\/?>/gi, "")
+    .replace(/<embed\b[^>]*\/?>/gi, "")
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)[^>]*>/gi, "")
+    .replace(/<base\b[^>]*\/?>/gi, "")
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(
+      /\b(href|src|action|formaction|xlink:href)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html)[\s\S]*?\2/gi,
+      '$1="#"'
+    )
+    .replace(
+      /\b(href|src|action|formaction|xlink:href)\s*=\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^\s>]*/gi,
+      '$1="#"'
+    );
+}
+
+export function extractJsonObjectFromAiText(
+  rawText: string
+): Record<string, unknown> {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error("Input is empty — paste the AI's JSON response first.");
+  }
+
+  const candidates: string[] = [];
+  const fenceMatches = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  for (const m of fenceMatches) {
+    if (m[1]?.trim()) candidates.push(m[1].trim());
+  }
+  candidates.push(trimmed);
+
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const cand of candidates) {
+    try {
+      const parsed = JSON.parse(cand) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      try {
+        const cleaned = cand.replace(/,\s*([}\]])/g, "$1");
+        const parsed = JSON.parse(cleaned) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  throw new Error(
+    "Could not find valid JSON in the pasted text. Make sure you copied the full JSON block from Gemini."
+  );
+}
+
+export function extractJsonValueFromAiText(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error("Input is empty — paste the AI's JSON response first.");
+  }
+
+  const candidates: string[] = [];
+  const fenceMatches = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  for (const m of fenceMatches) {
+    if (m[1]?.trim()) candidates.push(m[1].trim());
+  }
+  candidates.push(trimmed);
+
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  const firstBracket = trimmed.indexOf("[");
+  const lastBracket = trimmed.lastIndexOf("]");
+  if (
+    firstBracket >= 0 &&
+    lastBracket > firstBracket &&
+    (firstBrace < 0 || firstBracket < firstBrace)
+  ) {
+    candidates.push(trimmed.slice(firstBracket, lastBracket + 1));
+  }
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const cand of candidates) {
+    try {
+      const parsed = JSON.parse(cand) as unknown;
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {
+      try {
+        const cleaned = cand.replace(/,\s*([}\]])/g, "$1");
+        const parsed = JSON.parse(cleaned) as unknown;
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  throw new Error(
+    "Could not find valid JSON in the pasted text. Make sure you copied the full JSON block from Gemini."
+  );
+}
+
+export function extractDeepDiveObjectsFromAiText(
+  rawText: string
+): Array<Record<string, unknown>> {
+  const val = extractJsonValueFromAiText(rawText);
+  const isValidReport = (obj: unknown): obj is Record<string, unknown> =>
+    Boolean(
+      obj &&
+        typeof obj === "object" &&
+        !Array.isArray(obj) &&
+        (obj as Record<string, unknown>).snapshot &&
+        typeof (obj as Record<string, unknown>).snapshot === "object" &&
+        (obj as Record<string, unknown>).verdict
+    );
+
+  if (Array.isArray(val)) return val.filter(isValidReport);
+  if (val && typeof val === "object") {
+    const rec = val as Record<string, unknown>;
+    if (Array.isArray(rec.reports)) return rec.reports.filter(isValidReport);
+    if (isValidReport(rec)) return [rec];
+  }
+  return [];
+}
+
+export function extractHtmlDocumentFromAiText(rawText: string): string | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+
+  const fenceMatches = [
+    ...trimmed.matchAll(/```(?:html|htm)?\s*([\s\S]*?)```/gi),
+  ];
+  for (const m of fenceMatches) {
+    const inner = (m[1] ?? "").trim();
+    if (/<!doctype\s+html|<html[\s>]/i.test(inner) && /<\/html>/i.test(inner)) {
+      return inner;
+    }
+  }
+
+  const docMatch = trimmed.match(/(<!doctype\s+html[\s\S]*?<\/html>)/i);
+  if (docMatch?.[1]) return docMatch[1].trim();
+
+  const htmlMatch = trimmed.match(/(<html[\s\S]*?<\/html>)/i);
+  if (htmlMatch?.[1]) return `<!DOCTYPE html>\n${htmlMatch[1].trim()}`;
+
+  return null;
+}
+
+function detectCurrencyCode(text: string): string {
+  if (/\bUSD\b|\$/i.test(text)) return "USD";
+  if (/\bEUR\b|€/i.test(text)) return "EUR";
+  if (/\bGBP\b|£/i.test(text)) return "GBP";
+  if (/\bJPY\b|¥/i.test(text)) return "JPY";
+  if (/\bCHF\b/i.test(text)) return "CHF";
+  if (/\bCAD\b/i.test(text)) return "CAD";
+  if (/\bAUD\b/i.test(text)) return "AUD";
+  if (/\bINR\b|₹/i.test(text)) return "INR";
+  if (/\bBRL\b|R\$/i.test(text)) return "BRL";
+  if (/\bHKD\b/i.test(text)) return "HKD";
+  if (/\bKRW\b|₩/i.test(text)) return "KRW";
+  if (/\bTWD\b/i.test(text)) return "TWD";
+  return "";
+}
+
+export function extractMetadataFromTemplateHtml(
+  html: string
+): Omit<DeepDiveSummary, "id" | "savedAt" | "format"> {
+  const today = new Date().toISOString().slice(0, 10);
+
+  const snapMap = new Map<string, string>();
+  const snapRegex =
+    /<div[^>]*class="[^"]*snap-cell[^"]*"[^>]*>[\s\S]*?<span[^>]*class="[^"]*snap-label[^"]*"[^>]*>([\s\S]*?)<\/span>[\s\S]*?<span[^>]*class="[^"]*snap-val[^"]*"[^>]*>([\s\S]*?)<\/span>/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = snapRegex.exec(html)) !== null) {
+    snapMap.set(stripHtmlTags(sm[1]).toLowerCase(), stripHtmlTags(sm[2]));
+  }
+
+  const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const h1Text = h1Match ? stripHtmlTags(h1Match[1]) : "";
+
+  let symbol = "";
+  const tickerCell = snapMap.get("ticker / exchange") ?? "";
+  if (tickerCell) {
+    const firstPart =
+      tickerCell.split(/[/|·(\s]/)[0]?.replace(/[^A-Za-z0-9.=^-]/g, "") ?? "";
+    if (firstPart) symbol = firstPart.toUpperCase();
+  }
+  if (!symbol && h1Text) {
+    const paren = h1Text.match(/\(([A-Za-z0-9.=^-]{1,12})\)/);
+    if (paren?.[1]) symbol = paren[1].toUpperCase();
+  }
+  if (!symbol) symbol = "STOCK";
+
+  let company = "";
+  const compCell = snapMap.get("company & hq") ?? "";
+  if (compCell) {
+    company = compCell.split(/[·(]/)[0]?.trim() || compCell;
+  }
+  if (!company && h1Text) {
+    const afterDash = h1Text.split(/[—–-]\s*/).slice(1).join(" — ").trim();
+    if (afterDash && !/\[Company/i.test(afterDash)) {
+      company = afterDash.replace(/\s*\([^)]+\)\s*$/, "").trim();
+    }
+  }
+  if (!company) company = symbol;
+
+  const dateCell = snapMap.get("date / asset type") ?? "";
+  const dateMatch =
+    dateCell.match(/\b(20\d{2}-\d{2}-\d{2})\b/) ||
+    html.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+  const asOfDate = dateMatch?.[1] ?? today;
+
+  let verdict = "Review";
+  const choicesMatch = html.match(
+    /<div[^>]*class="[^"]*verdict-choices[^"]*"[^>]*>([\s\S]*?)<\/div>/i
+  );
+  if (choicesMatch?.[1]) {
+    const pickedMatch = choicesMatch[1].match(
+      /<span[^>]*class="[^"]*picked[^"]*"[^>]*>([\s\S]*?)<\/span>/i
+    );
+    if (pickedMatch?.[1]) {
+      verdict =
+        stripHtmlTags(pickedMatch[1]).replace(/^[☑☐✓✔]\s*/, "").trim() || "Review";
+    } else {
+      const checkedMatch = choicesMatch[1].match(/☑\s*([^<☐]+)/);
+      if (checkedMatch?.[1]) verdict = stripHtmlTags(checkedMatch[1]).trim() || "Review";
+    }
+  }
+  let polarity: "buy" | "watch" | "wait" = "watch";
+  if (/buy|dca|tranches/i.test(verdict)) polarity = "buy";
+  else if (/pass|too hard|avoid/i.test(verdict)) polarity = "wait";
+
+  let targetPrice: number | null = null;
+  let currency = "";
+  const targetMatch = html.match(
+    /Calculated Target Price<\/div>\s*<div[^>]*>([\s\S]*?)<\/div>/i
+  );
+  if (targetMatch?.[1]) {
+    const tText = stripHtmlTags(targetMatch[1]);
+    currency = detectCurrencyCode(tText);
+    const numMatch = tText.match(/(\d[\d,]*(?:\.\d+)?)/);
+    if (numMatch?.[1]) {
+      const parsedNum = Number(numMatch[1].replace(/,/g, ""));
+      if (Number.isFinite(parsedNum) && parsedNum > 0) targetPrice = parsedNum;
+    }
+  }
+  if (!currency) {
+    currency = detectCurrencyCode(snapMap.get("current price / 52w range") ?? "");
+  }
+
+  return { symbol, company, asOfDate, verdict, polarity, targetPrice, currency };
+}
+
+let cachedTemplateCss: string | null = null;
+
+function getTemplateCssBlock(): string {
+  if (cachedTemplateCss !== null) return cachedTemplateCss;
+  cachedTemplateCss = "";
+  if (existsSync(TEMPLATE_V13_FILE)) {
+    const tpl = readFileSync(TEMPLATE_V13_FILE, "utf-8");
+    const styleMatch = tpl.match(/<style>[\s\S]*?<\/style>/i);
+    if (styleMatch) cachedTemplateCss = styleMatch[0];
+  }
+  return cachedTemplateCss;
+}
+
+/**
+ * Render a structured deep-dive JSON report into printable Template v13 HTML.
+ * Emits zero <script> tags — theme toggling is driven by the parent viewer.
+ */
+export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
+  const cssBlock = getTemplateCssBlock();
+
+  const snap = data.snapshot ?? {};
+  const verd = data.verdict ?? {};
+  const val = data.valuation ?? {};
+  const tech = data.technicals ?? {};
+  const biz = data.business ?? {};
+  const thesis = data.thesis ?? {};
+  const fin = data.financials ?? {};
+  const cap = data.capitalAllocation ?? {};
+  const earn = data.earningsHistory ?? {};
+  const moat = data.moatAndRisks ?? {};
+
+  const sym = String(snap.symbol || "STOCK").toUpperCase();
+  const company = String(snap.company || sym);
+  const currency = String(snap.currency || "");
+  const isEtf = /etf/i.test(String(snap.assetType || ""));
+
+  const polarity =
+    verd.polarity === "buy" || verd.polarity === "wait" ? verd.polarity : "watch";
+  const accentVar =
+    polarity === "buy"
+      ? "var(--buy-ink)"
+      : polarity === "wait"
+      ? "var(--wait-ink)"
+      : "var(--watch-ink)";
+
+  const choiceRaw = String(verd.choice || "Watchlist");
+  const verdictChoices = [
+    { label: "Buy Now", match: /^buy\s*now$|^buy$/i },
+    { label: "Buy in Tranches (DCA)", match: /tranch|dca|starter/i },
+    { label: "Watchlist", match: /watch|wait/i },
+    { label: "Pass", match: /^pass$/i },
+    { label: 'B&M "Too Hard" Pile', match: /too hard/i, cls: "bm-pill-choice" },
+  ];
+  let matchedVerdict = false;
+  const verdictHtml = verdictChoices
+    .map((vc) => {
+      const picked = !matchedVerdict && vc.match.test(choiceRaw);
+      if (picked) matchedVerdict = true;
+      const cls = [vc.cls || "", picked ? "picked" : ""].filter(Boolean).join(" ");
+      const style = picked ? ` style="color: ${accentVar};"` : "";
+      return `<span${cls ? ` class="${cls}"` : ""}${style}>${picked ? "☑" : "☐"} ${escapeHtml(vc.label)}</span>`;
+    })
+    .join("\n          ");
+
+  const regimeRaw = String(verd.regime || "");
+  const regimes = [
+    {
+      title: "Real Floor Is Forming (Contrarian Accumulation)",
+      desc: "Strong fundamentals in Buy Zone, selling decelerating (Decel. Down), Fear/Extreme Fear — start staged tranches.",
+      match: /floor|contrarian/i,
+    },
+    {
+      title: "Confirmed Uptrend & Reclaim (Momentum Entry)",
+      desc: "Quality business in Buy/Starter Zone with bullish SMAs, holding trendline, and upward momentum.",
+      match: /uptrend|momentum/i,
+    },
+    {
+      title: "Falling Knife — Wait for Base / Reclaim",
+      desc: "Fundamentals intact, but accelerating downward (Accel. Down) below key MAs (Red Gate) — wait for stabilization.",
+      match: /knife/i,
+    },
+    {
+      title: "Wonderful Business, Overpriced — Wait",
+      desc: "Passes B&M moat & quality hurdles, but in Wait Zone (> +10% above Target) or Greed — set price alert.",
+      match: /overpriced/i,
+    },
+    {
+      title: "Value Trap / Peak-Cycle Risk — Avoid",
+      desc: "Cheap headline multiples mask deteriorating fundamentals, weak Owner Earnings, heavy debt/SBC, or peak margins.",
+      match: /trap|peak/i,
+    },
+    {
+      title: '"Too Hard" Pile / Thesis Broken — Pass',
+      desc: "Outside Circle of Competence, unpredictable 10-year durability, or Thesis-Broken triggers already active.",
+      match: /too hard|broken/i,
+    },
+  ];
+  const regimeHtml = regimes
+    .map((rg) => {
+      const sel = rg.match.test(regimeRaw);
+      const borderStyle = sel ? ` style="border-color: ${accentVar};"` : "";
+      const titleStyle = sel ? ` style="color: ${accentVar};"` : "";
+      return `<div class="regime-opt ${sel ? "selected" : "dimmed"}"${borderStyle}>
+          <strong${titleStyle}>${sel ? "☑" : "☐"} ${escapeHtml(rg.title)}</strong>
+          <em>${escapeHtml(rg.desc)}</em>
+        </div>`;
+    })
+    .join("\n        ");
+
+  const triggers = Array.isArray(verd.thesisBrokenTriggers)
+    ? verd.thesisBrokenTriggers
+    : [];
+  const triggersHtml = triggers.length
+    ? triggers.map((t: string, i: number) => `${i + 1}. ${escapeHtml(t)}`).join("<br>")
+    : "—";
+
+  const gates = verd.gates ?? {};
+  const volTier = String(val.volatilityTier || "");
+  const volLow = /low/i.test(volTier);
+  const volMod = /moderate/i.test(volTier);
+  const volHigh = /high/i.test(volTier);
+
+  const qp = String(val.bmQualityPrice || "");
+  const peers = Array.isArray(val.peers) ? val.peers : [];
+  const peersRowsV2Html = peers
+    .map(
+      (p: any) => `<tr${p.isTarget ? ' class="target-row"' : ""}>
+            <td>${escapeHtml(p.name || "—")}</td>
+            <td>${escapeHtml(p.ttmPe || "—")}</td>
+            <td>${escapeHtml(p.fwdPe || "—")}</td>
+            <td>${escapeHtml(p.evEbit || "—")}</td>
+            <td>${escapeHtml(p.ps || "—")}</td>
+            <td>${escapeHtml(p.pfcf || "—")}</td>
+            <td>${escapeHtml(p.context || p.notes || (p.isTarget ? "Target company" : "—"))}</td>
+          </tr>`
+    )
+    .join("\n          ");
+
+  const az = val.actionZones ?? {};
+  const supGate = String(tech.supportGate || "");
+  const ret = tech.returns ?? {};
+  const pa = tech.priceAction ?? {};
+
+  const retCls = (v: unknown) => {
+    const s = String(v || "").trim();
+    if (s.startsWith("+")) return "pos";
+    if (s.startsWith("-")) return "neg";
+    return "";
+  };
+
+  const segs = Array.isArray(biz.segments) ? biz.segments : [];
+  const segRowsHtml = segs
+    .map(
+      (s: any) => `<tr>
+          <td><strong>${escapeHtml(s.name || "—")}</strong>${s.share ? `<span class="sub-hint">${escapeHtml(s.share)}</span>` : ""}</td>
+          <td>${escapeHtml(s.status || [s.growth, s.margin].filter(Boolean).join(" · ") || "—")}</td>
+          <td>${escapeHtml(s.reality || s.notes || "—")}</td>
+        </tr>`
+    )
+    .join("\n        ");
+
+  const bullLis = (Array.isArray(thesis.bull) ? thesis.bull : [])
+    .map((b: string) => `<li style="color: var(--ink);">${escapeHtml(b)}</li>`)
+    .join("\n            ");
+  const bearLis = (Array.isArray(thesis.bear) ? thesis.bear : [])
+    .map((b: string) => `<li style="color: var(--ink);">${escapeHtml(b)}</li>`)
+    .join("\n            ");
+
+  const gate10 = gates.tenYearClosure;
+  const gate10IsObj = gate10 && typeof gate10 === "object";
+  const gate10Ans = gate10IsObj ? String(gate10.answer || "") : String(gate10 || "");
+  const gate10Note = gate10IsObj ? String(gate10.note || "") : String(gate10 || "—");
+  const gate10Yes = /^yes\b/i.test(gate10Ans);
+  const gate10No = /^no\b/i.test(gate10Ans);
+
+  const gate20 = gates.drop20Sanity;
+  const gate20IsObj = gate20 && typeof gate20 === "object";
+  const gate20Ans = gate20IsObj ? String(gate20.answer || "") : String(gate20 || "");
+  const gate20Note = gate20IsObj ? String(gate20.note || "") : String(gate20 || "—");
+  const gate20Yes = /^yes\b|^buy\b/i.test(gate20Ans);
+  const gate20No = /^no\b|^panic\b/i.test(gate20Ans);
+
+  const gateFg = gates.macroFearGreed;
+  const gateFgIsObj = gateFg && typeof gateFg === "object";
+  const fgZone = gateFgIsObj ? String(gateFg.zone || "") : "";
+  const gateFgHtml = gateFgIsObj
+    ? `<span><strong>Global Fear &amp; Greed Index${gateFg.date ? ` (${escapeHtml(gateFg.date)})` : ""}:</strong> <strong>${escapeHtml(gateFg.score || "—")}</strong>${gateFg.note ? ` <em>(${escapeHtml(gateFg.note)})</em>` : ""}</span>
+          <span>${/ext.*fear/i.test(fgZone) ? "☑" : "☐"} Ext. Fear &nbsp; ${/^fear$/i.test(fgZone) ? "☑" : "☐"} Fear &nbsp; ${/neutral/i.test(fgZone) ? "☑" : "☐"} Neutral &nbsp; ${/^greed$/i.test(fgZone) ? "☑" : "☐"} Greed &nbsp; ${/ext.*greed/i.test(fgZone) ? "☑" : "☐"} Ext. Greed</span>`
+    : `<span><strong>Global Fear &amp; Greed Index:</strong> ${escapeHtml(gateFg || "—")}</span>`;
+
+  const trendReading = String(tech.trendlineReading || tech.trendline || "—");
+  const trendStatus = String(tech.trendlineStatus || tech.trendline || "");
+  const smaReading = String(tech.smaRsiReading || tech.movingAveragesRsi || "—");
+  const smaStatus = String(tech.smaStatus || tech.movingAveragesRsi || "");
+  const supReading = String(tech.supportReading || tech.supportNote || "—");
+  const momReading = String(tech.momentumReading || tech.momentumDetail || "—");
+  const momStatus = String(tech.momentumStatus || tech.momentum || "");
+
+  const hasCircleV2 = Boolean(biz.circleSimple || biz.circleDurable);
+  const circleHtml = hasCircleV2
+    ? `<div class="bm-inline-grid">
+        <div><strong>1. Simple &amp; Understandable?</strong><br>${/^yes/i.test(String(biz.circleSimple || "")) ? "☑" : "☐"} Yes — Inside Circle &nbsp;&nbsp; ${/^no/i.test(String(biz.circleSimple || "")) ? "☑" : "☐"} No — &quot;Too Hard&quot; Pile${biz.circleSimpleNote ? `<span class="sub-hint">${escapeHtml(biz.circleSimpleNote)}</span>` : ""}</div>
+        <div><strong>2. 10-Year Durability?</strong><br>${/^yes/i.test(String(biz.circleDurable || "")) ? "☑" : "☐"} Yes — Predictable &nbsp;&nbsp; ${/^no/i.test(String(biz.circleDurable || "")) ? "☑" : "☐"} Uncertain / High Disruption Risk${biz.circleDurableNote ? `<span class="sub-hint">${escapeHtml(biz.circleDurableNote)}</span>` : ""}</div>
+      </div>`
+    : `<div>${escapeHtml(biz.circleOfCompetence || "—")}</div>`;
+
+  const fm = fin.metrics && typeof fin.metrics === "object" ? fin.metrics : null;
+  const finMetricRowsHtml = fm
+    ? [
+        [
+          `Latest Period Consolidated Revenue${fin.periodEnded ? `<span class="sub-hint">(Period ended: ${escapeHtml(fin.periodEnded)})</span>` : ""}`,
+          fm.revenue,
+        ],
+        ["Core Segment / ARR / Guidance Outlook", fm.coreSegmentGuidance],
+        ["Latest Period GAAP Net Income / EPS", fm.gaapNetIncomeEps],
+        ["Gross &amp; Operating Margins", fm.margins],
+        ["Trailing 12-Month Net Income / FCF", fm.ttmNetIncomeFcf],
+        [
+          `<strong>Earnings Quality: Cash Conv. &amp; GAAP Gap</strong><span class="sub-hint">3–5Y FCF/NI ≥ 80%, WC/Receivables &amp; GAAP vs. Non-GAAP EPS</span>`,
+          fm.earningsQuality,
+        ],
+        ["Total Cash &amp; Working Capital", fm.cashAndWorkingCapital],
+        [
+          `<strong>Debt, Net Debt/EBITDA &amp; Maturity Wall</strong><span class="sub-hint">Target Net Debt/EBITDA &lt; 2.0–2.5x; IFRS 16 leases &amp; refi wall</span>`,
+          fm.debtAndMaturity,
+        ],
+        [
+          `<strong>Next Report &amp; 3M/6M EPS Revisions</strong><span class="sub-hint">Report date, consensus est. &amp; forward EPS/Rev revision trend (↑/↓)</span>`,
+          fm.nextReportRevisions,
+        ],
+      ]
+        .map(
+          ([labelHtml, row]: [string, any]) =>
+            `<tr><td>${labelHtml}</td><td>${escapeHtml(row?.figure || "—")}</td><td>${escapeHtml(row?.context || "—")}</td></tr>`
+        )
+        .join("\n        ")
+    : `<tr><td><strong>Latest Period &amp; TTM Performance</strong></td><td>Reported</td><td>${escapeHtml(fin.latestPeriod || "—")}</td></tr>
+        <tr><td><strong>Earnings Quality: Cash Conv. &amp; GAAP Gap</strong></td><td>Check</td><td>${escapeHtml(fin.earningsQuality || "—")}</td></tr>
+        <tr><td><strong>Debt, Net Debt/EBITDA &amp; Maturity Wall</strong></td><td>Balance Sheet</td><td>${escapeHtml(fin.balanceSheet || "—")}</td></tr>
+        <tr><td><strong>Next Report &amp; 3M/6M EPS Revisions</strong></td><td>Catalyst</td><td>${escapeHtml(fin.nextEarningsAndRevisions || "—")}</td></tr>`;
+
+  const bmScorecard = Array.isArray(fin.bmScorecard) ? fin.bmScorecard : [];
+  const bmScoreRowsHtml = bmScorecard
+    .map((row: any) => {
+      const g = String(row.grade || "WATCH").toUpperCase();
+      const gCls = g === "PASS" ? "pos" : g === "FAIL" ? "neg" : "watch";
+      const figTxt = row.figure ? `${g} · ${row.figure}` : g;
+      return `<tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>${escapeHtml(row.criterion || "")}</strong></td>
+          <td class="${gCls}"><strong>${escapeHtml(figTxt)}</strong></td>
+          <td>${escapeHtml(row.detail || "")}</td>
+        </tr>`;
+    })
+    .join("\n        ");
+
+  const reactions = Array.isArray(earn.reactions) ? earn.reactions : [];
+  const earnRowsHtml = reactions
+    .map((rx: any) => {
+      const mv = String(rx.movePct || "—");
+      const qLabel =
+        rx.quarterAndDate ||
+        [rx.quarter, rx.date].filter(Boolean).join(" · ") ||
+        "—";
+      return `<tr>
+          <td>${escapeHtml(qLabel)}</td>
+          <td class="${retCls(mv)}">${escapeHtml(mv)}</td>
+          <td>${escapeHtml(rx.trigger || "—")}</td>
+        </tr>`;
+    })
+    .join("\n        ");
+
+  const moatSources = Array.isArray(moat.moatSources)
+    ? moat.moatSources.map((s: string) => s.toLowerCase())
+    : [];
+  const hasMoat = (k: string) => moatSources.some((m: string) => m.includes(k));
+  const sentRating = String(moat.sentimentRating || "");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pre-Investment Deep-Dive Worksheet — ${escapeHtml(company)} (${escapeHtml(sym)})</title>
+  ${cssBlock}
+</head>
+<body>
+<main class="document">
+
+  <header class="topbar">
+    <h1>Pre-Investment Deep-Dive Worksheet — ${escapeHtml(company)} (${escapeHtml(sym)})</h1>
+    <div class="topbar-right">
+      <div class="bm-legend">
+        <span class="bm-badge">B&amp;M</span>
+        <span>Buffett &amp; Munger quality, moat &amp; valuation filters</span>
+      </div>
+      <button type="button" class="theme-toggle" id="themeToggle" aria-label="Toggle light or dark mode">
+        <span id="themeIcon">☀</span>
+        <span id="themeLabel">Light Mode</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="snapshot-grid">
+    <div class="snap-cell"><span class="snap-label">Company &amp; HQ</span><span class="snap-val">${escapeHtml(company)}${snap.hq ? " · " + escapeHtml(snap.hq) : ""}</span></div>
+    <div class="snap-cell"><span class="snap-label">Ticker / Exchange</span><span class="snap-val">${escapeHtml(sym)}${snap.exchange ? " / " + escapeHtml(snap.exchange) : ""}</span></div>
+    <div class="snap-cell"><span class="snap-label">Founded / IPO (Public)</span><span class="snap-val">${escapeHtml(snap.foundedOrIpo || "—")}</span></div>
+    <div class="snap-cell"><span class="snap-label">Date / Asset Type</span><span class="snap-val">${isEtf ? "☐ Stock &nbsp; ☑ ETF" : "☑ Stock &nbsp; ☐ ETF"} &nbsp;|&nbsp; ${escapeHtml(snap.asOfDate || "")}</span></div>
+
+    <div class="snap-cell"><span class="snap-label">Country &amp; Sector</span><span class="snap-val">${escapeHtml(snap.sector || "—")}</span></div>
+    <div class="snap-cell"><span class="snap-label">Current Price / 52W Range</span><span class="snap-val">${escapeHtml(snap.currentPrice !== undefined ? `${snap.currentPrice} ${currency}`.trim() : "—")} / ${escapeHtml(snap.range52w || "—")}</span></div>
+    <div class="snap-cell"><span class="snap-label">Market Cap / Avg Vol</span><span class="snap-val">${escapeHtml(snap.marketCap || "—")} / ${escapeHtml(snap.avgVolume || "—")}</span></div>
+    <div class="snap-cell"><span class="snap-label">Key Multiples</span><span class="snap-val">${escapeHtml(snap.multiplesSummary || "—")}</span></div>
+  </section>
+
+  <section class="sec">
+    <h2>1. Executive Verdict, Regime &amp; Action Plan <span class="sec-tag">Read First — Decision Gate</span></h2>
+    <div class="panel">
+      <div class="verdict-bar">
+        <span class="v-title">Checklist Verdict</span>
+        <div class="verdict-choices">
+          ${verdictHtml}
+        </div>
+      </div>
+
+      <div class="regime-grid">
+        ${regimeHtml}
+      </div>
+
+      <div class="synthesis-line">
+        <strong>Bottom-Line Synthesis (Master Conclusion):</strong> ${escapeHtml(verd.synthesis || "—")}
+      </div>
+
+      <div class="kv-grid">
+        <div class="lbl">Planned Allocation</div><div>${escapeHtml(verd.plannedAllocation || "—")}</div>
+        <div class="lbl">Time Horizon</div><div>${escapeHtml(verd.timeHorizon || "—")}</div>
+        <div class="lbl">Next Major Catalyst</div><div class="full">${escapeHtml(verd.nextCatalyst || "—")}</div>
+        <div class="lbl tall">Thesis-Broken Triggers<span class="sub-hint">(When to sell / walk away)</span></div>
+        <div class="full tall">${triggersHtml}</div>
+      </div>
+
+      <div class="gates-stack">
+        <div class="gate-item gate-bm">
+          <span><span class="bm-badge">B&amp;M</span><strong>10-Year Market Closure Test:</strong> ${escapeHtml(gate10Note)}</span>
+          <strong>${gate10Yes ? "☑" : "☐"} Yes &nbsp;&nbsp; ${gate10No ? "☑" : "☐"} No</strong>
+        </div>
+        <div class="gate-item gate-sanity">
+          <span><strong>20% Drop Sanity Check:</strong> ${escapeHtml(gate20Note)}</span>
+          <strong>${gate20Yes ? "☑" : "☐"} Yes &nbsp;&nbsp; ${gate20No ? "☑" : "☐"} No</strong>
+        </div>
+        <div class="gate-item gate-macro">
+          ${gateFgHtml}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>2. Valuation, Peer Multiples &amp; Action Zones <span class="sec-tag">Margin of Safety</span></h2>
+    <div class="vol-bar">
+      <strong>Volatility Tier (Beta: ${escapeHtml(val.beta5y || "—")}):</strong>
+      <span>${volLow ? "☑" : "☐"} Low (&lt; 1.0): 10–15% off</span>
+      <span>${volMod ? "☑" : "☐"} Moderate (1.0–1.5): 15–25% off</span>
+      <span>${volHigh ? "☑" : "☐"} High (&gt; 1.5): 25–35%+ off</span>
+    </div>
+
+    <div class="val-grid">
+      <div class="lbl">Anchor Price &amp; Discount %</div><div class="val">${escapeHtml(val.fairValueAnchor !== undefined ? `${val.fairValueAnchor} ${currency}`.trim() : "—")}${val.anchorSource ? ` (${escapeHtml(val.anchorSource)})` : ""} / ${escapeHtml(val.discountPct !== undefined ? `${val.discountPct}% off` : "—")}</div>
+      <div class="lbl">Calculated Target Price</div><div class="val"><strong>${escapeHtml(val.targetPrice !== undefined ? `${val.targetPrice} ${currency}`.trim() : "—")}</strong></div>
+      <div class="lbl">Current vs. Target (%)</div><div class="val">${escapeHtml(val.currentVsTargetPct !== undefined ? `${val.currentVsTargetPct > 0 ? "+" : ""}${val.currentVsTargetPct}% vs. Target` : "—")}</div>
+      <div class="lbl">Cash / Book Floor per Share</div><div class="val">${escapeHtml(val.cashPerShare || val.bvps ? `Cash: ${val.cashPerShare || "—"} · BVPS: ${val.bvps || "—"}` : "—")}</div>
+      <div class="lbl">Implied Growth (Reverse DCF)</div><div class="val">${escapeHtml(val.reverseDcfImpliedGrowth || "—")}</div>
+      <div class="lbl">Enterprise Value (EV)</div><div class="val">${escapeHtml(val.enterpriseValue || "—")}</div>
+    </div>
+
+    <div class="bm-val-grid">
+      <div class="bm-lbl"><span class="bm-badge">B&amp;M</span> Owner Earnings Yield</div>
+      <div>${escapeHtml(val.bmOwnerEarningsYield || "—")}</div>
+      <div class="bm-lbl"><span class="bm-badge">B&amp;M</span> Quality / Price</div>
+      <div>${/wonderful/i.test(qp) ? "☑" : "☐"} Wonderful @ Fair &nbsp; ${/cigar/i.test(qp) ? "☑" : "☐"} Cigar Butt &nbsp; ${/overpriced/i.test(qp) ? "☑" : "☐"} Overpriced</div>
+    </div>
+
+    <div class="multiples-wrap">
+      <table class="multiples-table">
+        <thead>
+          <tr>
+            <th>Multiples vs. History &amp; Peers</th>
+            <th>TTM P/E</th>
+            <th>Fwd P/E</th>
+            <th>EV/EBIT</th>
+            <th>P/S</th>
+            <th>P/FCF</th>
+            <th>Margin / ROIC &amp; Relative Context</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${peersRowsV2Html}
+        </tbody>
+      </table>
+    </div>
+
+    <table class="zones">
+      <thead><tr><th>Action Zone</th><th>Price Range</th><th>Disciplined Action Rule</th></tr></thead>
+      <tbody>
+        <tr><td class="buy">Buy Zone${az.currentZone === "buy" ? " (CURRENT)" : ""}</td><td>${escapeHtml(az.buyZone || "—")}</td><td>${escapeHtml(az.buyRule || "Full margin of safety met. Execute staged entry (cap at 25% starter if Technical Gate is Red).")}</td></tr>
+        <tr><td class="watch">Watch / Starter Zone${az.currentZone === "watch" ? " (CURRENT)" : ""}</td><td>${escapeHtml(az.watchZone || "—")}</td><td>${escapeHtml(az.watchRule || "Wait for pullback into Buy Zone or confirmed 50-DMA reclaim before scaling in.")}</td></tr>
+        <tr><td class="wait">Wait Zone${az.currentZone === "wait" ? " (CURRENT)" : ""}</td><td>${escapeHtml(az.waitZone || "—")}</td><td>${escapeHtml(az.waitRule || "Insufficient margin of safety. Do not chase — set price alert and wait.")}</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 2 Conclusion (Valuation):</strong> ${escapeHtml(val.conclusion || "—")}
+    </div>
+  </section>
+
+  <div class="page-break"></div>
+
+  <section class="sec">
+    <h2>3. Technical Timing, Momentum &amp; Price Chart <span class="sec-tag">Entry Discipline</span></h2>
+    <table class="tech-table">
+      <thead><tr><th>Technical Timing Filter</th><th>Current Reading / Key Levels</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Primary Trendline</strong></td><td>${escapeHtml(trendReading)}</td><td>${/holding/i.test(trendStatus) ? "☑" : "☐"} Holding &nbsp; ${/broken/i.test(trendStatus) ? "☑" : "☐"} Broken</td></tr>
+        <tr><td><strong>50-Day &amp; 200-Day SMA</strong></td><td>${escapeHtml(smaReading)}</td><td>${/bullish/i.test(smaStatus) ? "☑" : "☐"} Bullish &nbsp; ${/bearish|below/i.test(smaStatus) ? "☑" : "☐"} Bearish</td></tr>
+        <tr><td><strong>Support / Reclaim Gate</strong></td><td>${escapeHtml(supReading)}</td><td>${/green/i.test(supGate) ? "☑" : "☐"} Green &nbsp; ${/yellow/i.test(supGate) ? "☑" : "☐"} Yellow &nbsp; ${/red/i.test(supGate) ? "☑" : "☐"} Red</td></tr>
+        <tr>
+          <td><strong>Trend Momentum (Accel / Decel)</strong><span class="sub-hint">1M % vs. 3M÷3 &amp; 6M÷6 monthly pace</span></td>
+          <td>${escapeHtml(momReading)}</td>
+          <td>${/accel.*up/i.test(momStatus) ? "☑" : "☐"} Accel. Up &nbsp; ${/decel.*up/i.test(momStatus) ? "☑" : "☐"} Decel. Up<br>${/decel.*down/i.test(momStatus) ? "☑" : "☐"} Decel. Down &nbsp; ${/accel.*down/i.test(momStatus) ? "☑" : "☐"} Accel. Down</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="returns-strip">
+      <div><span>1Y Return</span><strong class="${retCls(ret.y1)}">${escapeHtml(ret.y1 || "—")}</strong></div>
+      <div><span>3Y Return</span><strong class="${retCls(ret.y3)}">${escapeHtml(ret.y3 || "—")}</strong></div>
+      <div><span>5Y Return</span><strong class="${retCls(ret.y5)}">${escapeHtml(ret.y5 || "—")}</strong></div>
+    </div>
+
+    <div class="chart-placeholder">
+      <strong>Price Action Summary</strong>
+      <span>ATH: ${escapeHtml(pa.ath || "—")} → 52W High: ${escapeHtml(pa.high52w || "—")} → 52W Low: ${escapeHtml(pa.low52w || "—")} → Current: ${escapeHtml(snap.currentPrice !== undefined ? `${snap.currentPrice} ${currency}`.trim() : "—")} (${escapeHtml(pa.offAthPct || "—")} off ATH)</span>
+      ${ret.alpha5y ? `<span>5Y Alpha vs. S&amp;P 500: <strong class="${retCls(ret.alpha5y)}">${escapeHtml(ret.alpha5y)}</strong></span>` : ""}
+    </div>
+
+    <div class="sec-conclusion">
+      <strong>Section 3 Conclusion (Technicals):</strong> ${escapeHtml(tech.conclusion || "—")}
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>4. Business Overview, Circle of Competence &amp; Segments <span class="sec-tag">What You Own</span></h2>
+    <div class="writing-area">
+      <p><strong>Overview &amp; Stage:</strong> ${escapeHtml(biz.overviewAndStage || biz.summary || "—")}</p>
+      <p><strong>Business Model &amp; Core Question:</strong> ${escapeHtml(biz.modelAndCoreQuestion || biz.coreQuestion || "—")}</p>
+    </div>
+
+    <div class="bm-box">
+      <div class="bm-box-title"><span class="bm-badge">B&amp;M</span> Circle of Competence &amp; 10-Year Predictability Gate</div>
+      ${circleHtml}
+    </div>
+
+    <table class="seg-table">
+      <thead><tr><th>Business Segment / Asset</th><th>Current Status</th><th>Operational Reality, Customers &amp; Key Milestones</th></tr></thead>
+      <tbody>
+        ${segRowsHtml}
+      </tbody>
+    </table>
+
+    <div class="etf-strip">
+      <strong>Optional ETF Check:</strong>
+      <span>${escapeHtml(biz.etfCheck || "N/A — Individual Stock (Skipped)")}</span>
+    </div>
+
+    <div class="sec-conclusion">
+      <strong>Section 4 Conclusion (Business Engine):</strong> ${escapeHtml(biz.conclusion || "—")}
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>5. Bull vs. Bear Thesis &amp; Munger's Inversion Test <span class="sec-tag">Catalysts &amp; Failure Modes</span></h2>
+    <div class="thesis-grid">
+      <div>
+        <h3>Bull Case — Why It Could Go Up (Catalysts)</h3>
+        <div class="thesis-body">
+          <ul>
+            ${bullLis}
+          </ul>
+        </div>
+      </div>
+      <div>
+        <h3>Bear Case — Why It Could Go Down (Key Risks)</h3>
+        <div class="thesis-body">
+          <ul>
+            ${bearLis}
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="bm-box">
+      <div class="bm-box-title"><span class="bm-badge">B&amp;M</span> Munger's Inversion Test ("Invert, Always Invert")</div>
+      <div style="font-size: 8.9px; color: var(--bm-body);">${escapeHtml(thesis.inversionTest || "—")}</div>
+    </div>
+
+    <div class="sec-conclusion">
+      <strong>Section 5 Conclusion (Risk/Reward Asymmetry):</strong> ${escapeHtml(thesis.conclusion || "—")}
+    </div>
+  </section>
+
+  <div class="page-break"></div>
+
+  <section class="sec">
+    <h2>6. Financial Health &amp; Buffett/Munger Quality Scorecard <span class="sec-tag">Numbers &amp; Balance Sheet</span></h2>
+    <table class="fin-table">
+      <thead><tr><th>Financial Metric</th><th>Latest Figure</th><th>Context, YoY/QoQ Trend &amp; One-Time Items</th></tr></thead>
+      <tbody>
+        ${finMetricRowsHtml}
+        ${bmScoreRowsHtml}
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 6 Conclusion (Financial Strength &amp; Revisions):</strong> ${escapeHtml(fin.conclusion || "—")}
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>7. Capital Structure &amp; Allocation <span class="sec-tag">Dilution, Buybacks &amp; M&amp;A</span></h2>
+    <table class="two-col-table">
+      <thead><tr><th>Capital Allocation Factor</th><th>Findings / Data</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Share Count Trend, Splits, Buybacks &amp; SBC</strong><span class="sub-hint">3–5Y share count trend, reverse splits, active buybacks, dividend yield &amp; SBC dilution</span></td>
+          <td>${escapeHtml(cap.shareStructureAndSbc || [cap.shareCountAndSplits, cap.buybacks, cap.dividends, cap.sbcPct].filter(Boolean).join(" | ") || "—")}</td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>$1 Retained Earnings Test &amp; M&amp;A Discipline</strong><span class="sub-hint">Has every $1 retained created ≥ $1 in market value over 5–10 yrs? Buybacks below intrinsic value?</span></td>
+          <td>${escapeHtml(cap.retainedEarningsAndMa || cap.retainedEarningsTest || "—")}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 7 Conclusion (Capital Allocation):</strong> ${escapeHtml(cap.conclusion || "—")}
+    </div>
+  </section>
+
+  <div class="page-break"></div>
+
+  <section class="sec">
+    <h2>8. Last 5 Quarterly Earnings Reactions &amp; Drawdown History <span class="sec-tag">Market Behavior</span></h2>
+    <table class="earnings-table">
+      <thead><tr><th>Quarter / Report Date</th><th>Post-Earnings Move</th><th>Primary Trigger (Beat/Miss, Forward Guidance, News)</th></tr></thead>
+      <tbody>
+        ${earnRowsHtml}
+      </tbody>
+    </table>
+    <table class="two-col-table" style="margin-top: 4px;">
+      <tbody>
+        <tr>
+          <td><strong>Drawdowns &amp; Recovery History</strong></td>
+          <td>${escapeHtml(earn.drawdowns || "—")}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 8 Conclusion (Earnings &amp; Drawdown Pattern):</strong> ${escapeHtml(earn.conclusion || "—")}
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>9. Moat, Customer Sentiment, Governance &amp; External Risks <span class="sec-tag">Durability &amp; Headwinds</span></h2>
+    <table class="two-col-table">
+      <thead><tr><th>Due Diligence Factor</th><th>Findings / Data</th></tr></thead>
+      <tbody>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Moat, Pricing Power &amp; Concentration</strong></td>
+          <td>${hasMoat("brand") ? "☑" : "☐"} Brand &nbsp; ${hasMoat("switch") ? "☑" : "☐"} Switching Costs &nbsp; ${hasMoat("network") ? "☑" : "☐"} Network &nbsp; ${hasMoat("cost") || hasMoat("scale") ? "☑" : "☐"} Cost/Scale<br>${escapeHtml(moat.moatDetail || "—")}</td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Customer / User Sentiment &amp; Product Love</strong></td>
+          <td>${/beloved/i.test(sentRating) ? "☑" : "☐"} Beloved &nbsp;&nbsp; ${/mixed|utility/i.test(sentRating) ? "☑" : "☐"} Mixed / Utility &nbsp;&nbsp; ${/resent/i.test(sentRating) ? "☑" : "☐"} Resented<br>${escapeHtml(moat.sentimentDetail || "—")}</td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Management Integrity, Candor &amp; Insiders</strong></td>
+          <td>${escapeHtml(moat.governanceAndInsiders || "—")}</td>
+        </tr>
+        <tr>
+          <td><strong>Institutional, Street Coverage &amp; Short Interest</strong></td>
+          <td>${escapeHtml(moat.streetAndShorts || "—")}</td>
+        </tr>
+        <tr>
+          <td><strong>Government, Policy &amp; Regulatory Risk</strong></td>
+          <td>${escapeHtml(moat.regulatoryRisk || "—")}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-conclusion">
+      <strong>Section 9 Conclusion (Moat, Sentiment &amp; Risk Cap):</strong> ${escapeHtml(moat.conclusion || "—")}
+    </div>
+  </section>
+
+</main>
+</body>
+</html>`;
+}
+
+export function saveSingleDeepDiveJson(
+  parsedJson: Record<string, unknown>
+): DeepDiveSummary {
+  const snap = parsedJson.snapshot as Record<string, unknown>;
+  const verd = parsedJson.verdict as Record<string, unknown>;
+  const val = (parsedJson.valuation ?? {}) as Record<string, unknown>;
+  const sym = String(snap.symbol || "STOCK").trim().toUpperCase();
+  const dateStr = String(snap.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const id = safeFileId(`deep_dive_${sym}_${dateStr}`);
+  const stored = {
+    ...parsedJson,
+    type: "stonks_deep_dive",
+    savedAt: new Date().toISOString(),
+  };
+
+  ensureReportsDir();
+  for (const oldExt of [".html", ".meta.json"]) {
+    const oldPath = resolve(REPORTS_DIR, `${id}${oldExt}`);
+    if (existsSync(oldPath)) {
+      try {
+        unlinkSync(oldPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  writeFileAtomic(
+    resolve(REPORTS_DIR, `${id}.json`),
+    JSON.stringify(stored, null, 2) + "\n"
+  );
+  const targetNum = Number(val.targetPrice);
+  return {
+    id,
+    symbol: sym,
+    company: String(snap.company || sym),
+    asOfDate: dateStr,
+    verdict: String(verd.choice || "Review"),
+    polarity:
+      verd.polarity === "buy" || verd.polarity === "watch" || verd.polarity === "wait"
+        ? verd.polarity
+        : "watch",
+    targetPrice: Number.isFinite(targetNum) && targetNum > 0 ? targetNum : null,
+    currency: String(snap.currency || ""),
+    format: "json",
+    savedAt: stored.savedAt,
+  };
+}
+
+export function saveRawHtmlDeepDive(rawHtml: string): DeepDiveSummary {
+  const sanitized = sanitizeRawHtmlReport(rawHtml);
+  const meta = extractMetadataFromTemplateHtml(sanitized);
+  const id = safeFileId(`deep_dive_${meta.symbol}_${meta.asOfDate}`);
+  const summary: DeepDiveSummary = {
+    ...meta,
+    id,
+    format: "html",
+    savedAt: new Date().toISOString(),
+  };
+  ensureReportsDir();
+  writeFileAtomic(resolve(REPORTS_DIR, `${id}.html`), sanitized);
+  writeFileAtomic(
+    resolve(REPORTS_DIR, `${id}.meta.json`),
+    JSON.stringify(summary, null, 2) + "\n"
+  );
+  return summary;
+}
+
+export function listDeepDiveReports(): DeepDiveSummary[] {
+  ensureReportsDir();
+  const files = readdirSync(REPORTS_DIR);
+  const byId = new Map<string, DeepDiveSummary>();
+
+  for (const file of files.filter(
+    (f) => f.startsWith("deep_dive_") && f.endsWith(".html")
+  )) {
+    try {
+      const id = file.slice(0, -".html".length);
+      const metaPath = resolve(REPORTS_DIR, `${id}.meta.json`);
+      if (existsSync(metaPath)) {
+        const meta = JSON.parse(readFileSync(metaPath, "utf-8")) as DeepDiveSummary;
+        byId.set(id, { ...meta, id, format: "html" });
+      } else {
+        const html = readFileSync(resolve(REPORTS_DIR, file), "utf-8");
+        const parsed = extractMetadataFromTemplateHtml(html);
+        byId.set(id, {
+          ...parsed,
+          id,
+          format: "html",
+          savedAt: parsed.asOfDate || new Date().toISOString(),
+        });
+      }
+    } catch {
+      // skip invalid file
+    }
+  }
+
+  for (const file of files.filter(
+    (f) =>
+      f.startsWith("deep_dive_") &&
+      f.endsWith(".json") &&
+      !f.endsWith(".meta.json")
+  )) {
+    try {
+      const id = file.slice(0, -".json".length);
+      if (byId.has(id)) continue;
+      const data = JSON.parse(
+        readFileSync(resolve(REPORTS_DIR, file), "utf-8")
+      ) as Record<string, any>;
+      const snap = data.snapshot ?? {};
+      const verd = data.verdict ?? {};
+      const val = data.valuation ?? {};
+      const polarity =
+        verd.polarity === "buy" || verd.polarity === "watch" || verd.polarity === "wait"
+          ? verd.polarity
+          : "watch";
+      const targetNum = Number(val.targetPrice);
+      byId.set(id, {
+        id,
+        symbol: String(snap.symbol || "UNKNOWN").toUpperCase(),
+        company: String(snap.company || snap.symbol || file),
+        asOfDate: String(snap.asOfDate || ""),
+        verdict: String(verd.choice || "Review"),
+        polarity,
+        targetPrice: Number.isFinite(targetNum) && targetNum > 0 ? targetNum : null,
+        currency: String(snap.currency || ""),
+        format: "json",
+        savedAt: String(data.savedAt || snap.asOfDate || ""),
+      });
+    } catch {
+      // skip invalid file
+    }
+  }
+
+  const items = [...byId.values()];
+  items.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  return items;
+}
+
+export function loadStage2Report(): Stage2Report | null {
+  if (!existsSync(STAGE2_FILE)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(STAGE2_FILE, "utf-8")) as Stage2Report;
+    if (raw && Array.isArray(raw.survivors)) return raw;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function saveStage2Report(report: Stage2Report): void {
+  ensureReportsDir();
+  writeFileAtomic(STAGE2_FILE, JSON.stringify(report, null, 2) + "\n");
+}
+
+export function loadLastScanSkippedReport(): LastScanSkippedReport | null {
+  if (!existsSync(SKIPPED_REPORT_FILE)) return null;
+  try {
+    const raw = JSON.parse(
+      readFileSync(SKIPPED_REPORT_FILE, "utf-8")
+    ) as LastScanSkippedReport;
+    if (raw && Array.isArray(raw.skipped)) return raw;
+  } catch {
+    // ignore corrupt file
+  }
+  return null;
+}
+
+export function htmlReportToCleanText(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(tr|p|div|h1|h2|h3|h4|li|section|header)>/gi, "\n")
+      .replace(/<\/(td|th)>/gi, " | ")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s*\|\s*/g, " | ")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function loadReadableDeepDive(
+  id: string
+): { summary: DeepDiveSummary; content: string } | null {
+  const safeId = safeFileId(id);
+  const summary = listDeepDiveReports().find((r) => r.id === safeId);
+  if (!summary) return null;
+
+  const htmlPath = resolve(REPORTS_DIR, `${safeId}.html`);
+  const jsonPath = resolve(REPORTS_DIR, `${safeId}.json`);
+  if (existsSync(htmlPath)) {
+    const rawHtml = readFileSync(htmlPath, "utf-8");
+    return { summary, content: htmlReportToCleanText(rawHtml) };
+  }
+  if (existsSync(jsonPath)) {
+    const rawJson = JSON.parse(
+      readFileSync(jsonPath, "utf-8")
+    ) as Record<string, unknown>;
+    const { savedAt: _s, type: _t, version: _v, ...rest } = rawJson;
+    return { summary, content: JSON.stringify(rest, null, 2) };
+  }
+  return null;
+}
+
+export function buildComparisonPrompt(
+  dossiers: Array<{ summary: DeepDiveSummary; content: string }>,
+  focus: string
+): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const symbols = dossiers.map((d) => d.summary.symbol);
+
+  const focusMap: Record<string, { label: string; instruction: string }> = {
+    balanced: {
+      label: "Balanced (upside + safety)",
+      instruction:
+        "Optimize for the best risk-adjusted 5-year compounding — balancing realistic 5-year upside, margin of safety, moat durability, and protection against permanent capital loss.",
+    },
+    upside: {
+      label: "Maximum 5Y upside",
+      instruction:
+        "Prioritize the highest realistic 5-year total upside and per-share compounding potential, while still flagging any severe valuation or thesis-break risks clearly.",
+    },
+    safety: {
+      label: "Capital preservation (lowest risk)",
+      instruction:
+        "Prioritize downside protection, balance-sheet fortress, earnings predictability, and narrow drawdowns — penalize fragile moats, high leverage, or wide valuation risk even if upside looks tempting.",
+    },
+    portfolio: {
+      label: "Concentration vs. split allocation",
+      instruction:
+        "Explicitly test whether concentrating 100% into the single #1 finalist beats splitting capital across 2+ uncorrelated finalists (check sector/macro overlap and risk diversification).",
+    },
+  };
+  const chosenFocus = focusMap[focus] ?? focusMap.balanced;
+
+  const dossierBlocks = dossiers
+    .map(
+      (d, idx) =>
+        `================================================================================\n` +
+        `FINALIST ${idx + 1}: ${d.summary.symbol} — ${d.summary.company} (Report date: ${d.summary.asOfDate || today})\n` +
+        `================================================================================\n` +
+        d.content
+    )
+    .join("\n\n");
+
+  const symbolListStr = symbols.join(", ");
+
+  return `You are an institutional long-term equity allocator helping me decide between ${dossiers.length} finalist companies (${symbolListStr}) that have already passed quantitative screening and full deep-dive research.
+
+Date: ${today}
+Decision focus: ${chosenFocus.label}
+Focus rule: ${chosenFocus.instruction}
+
+================================================================================
+MANDATORY HEAD-TO-HEAD COMPARISON RULES
+================================================================================
+1. GROUND EVERYTHING IN THE DEEP-DIVE DOSSIERS BELOW:
+   - Compare every finalist side-by-side using the verified metrics, valuation anchors, target prices, margins of safety, technical timing, moats, balance sheets, and risks provided below.
+   - Do NOT fence-sit. Rank every finalist from #1 to #${dossiers.length} with clear reasoning.
+
+2. EXPLICIT UPSIDE & DOWNSIDE RISK MODELING (5-YEAR HORIZON):
+   - For EACH finalist, estimate realistic 5-year return scenarios from its CURRENT price (stating the core EPS/Owner Earnings growth + ending multiple assumptions briefly):
+     * Base Case 5Y Total Upside (%) and Annualized CAGR (%)
+     * Bull Case 5Y Total Upside (%)
+     * Bear / Downside Floor (%) — realistic 1–3 year drawdown or permanent-impairment risk if the bear case plays out
+   - Assign a clear Risk Level ("Low" | "Moderate" | "Elevated" | "High") and explain the #1 risk that could permanently impair capital.
+
+3. EXPLICIT TRADEOFFS ("CHOOSING X OVER THE OTHERS"):
+   - For EACH finalist, spell out clearly:
+     * What you GAIN by picking it over the other finalists (2–3 concrete advantages)
+     * What you GIVE UP by picking it over the other finalists (2–3 concrete opportunity costs / drawbacks)
+     * A crisp 1-sentence "Pick this one if..." rule.
+
+4. DECISIVE FINAL VERDICT & CAPITAL ALLOCATION PLAN:
+   - Decide whether I should pick a **Single Winner**, use a **Split Allocation** (with exact percentages summing to 100% across the chosen stocks), or **Wait** on all of them for better prices.
+   - Give concrete **Flip Triggers**: what specific price drop or business event would make #2 overtake #1.
+
+================================================================================
+OUTPUT FORMAT (STRICT — RETURN ONLY ONE JSON BLOCK)
+================================================================================
+Return ONLY a single valid JSON object inside one \`\`\`json code block.
+- Do NOT output prose, markdown tables, or commentary outside the JSON block.
+- Use plain numbers (no "%" or "$") for numeric fields: rank, allocationPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice.
+- Rank finalists from 1 (best) to ${dossiers.length}.
+
+\`\`\`json
+{
+  "type": "stonks_comparison",
+  "version": 1,
+  "date": "${today}",
+  "focus": "${chosenFocus.label}",
+  "verdict": {
+    "decisionType": "Single winner | Split allocation | Wait for better prices",
+    "winnerSymbol": "${symbols[0]}",
+    "headline": "Crisp 1-sentence bottom-line recommendation.",
+    "rationale": "3–4 sentences synthesizing why this choice wins on risk-adjusted upside, quality, and timing vs. the other finalists.",
+    "allocation": [
+      { "symbol": "${symbols[0]}", "allocationPct": 100, "role": "Core winner / Starter / Wait / Pass", "timing": "Buy now | Wait for target | Staged DCA" }
+    ],
+    "flipTriggers": [
+      "Specific price or fundamental trigger that would flip #2 ahead of #1",
+      "Second concrete condition that would change the ranking"
+    ]
+  },
+  "rankings": [
+    {
+      "rank": 1,
+      "symbol": "${symbols[0]}",
+      "company": "Company Name",
+      "currentPrice": "Price + currency",
+      "targetPrice": 0,
+      "currency": "USD",
+      "marginOfSafety": "e.g. +5% above target (Watch zone) or -8% below target (Buy zone)",
+      "upside5yBasePct": 75,
+      "upside5yBaseCagrPct": 11.8,
+      "upside5yBullPct": 135,
+      "downsideRiskPct": -25,
+      "upsideDrivers": "Brief 1-sentence math behind Base/Bull upside (growth + multiple + buybacks).",
+      "riskLevel": "Low | Moderate | Elevated | High",
+      "biggestRisk": "Single biggest threat to permanent earning power.",
+      "moatAndQuality": "Concise 1-line summary (ROIC, moat, balance sheet).",
+      "entryReadiness": "Buy now | Watch / near target | Wait — overpriced | Falling knife",
+      "scoreOutOf100": 85,
+      "bestFor": "Short 4–8 word summary of what this stock does best",
+      "whatYouGain": [
+        "Concrete advantage 1 vs. the other finalists",
+        "Concrete advantage 2 vs. the other finalists"
+      ],
+      "whatYouGiveUp": [
+        "Concrete tradeoff / opportunity cost 1 vs. the other finalists",
+        "Concrete tradeoff / opportunity cost 2 vs. the other finalists"
+      ],
+      "pickThisIf": "Pick ${symbols[0]} if you want..."
+    }
+  ]
+}
+\`\`\`
+
+================================================================================
+DEEP-DIVE DOSSIERS TO COMPARE
+================================================================================
+
+${dossierBlocks}
+`;
+}
+
+function slugifyFocus(focus: unknown): string {
+  const s = String(focus || "balanced")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 24);
+  return s || "balanced";
+}
+
+export function saveComparison(
+  parsed: Record<string, unknown>
+): { id: string; comparison: Record<string, unknown> } {
+  ensureReportsDir();
+  const dateStr = String(parsed.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const syms = (parsed.rankings as Array<Record<string, unknown>>)
+    .map((r) => String(r?.symbol || "").trim().toUpperCase())
+    .filter(Boolean);
+  const symTag = syms.slice(0, 4).join("_") || "STOCKS";
+  const focusSlug = slugifyFocus(parsed.focus);
+  const baseId = safeFileId(`compare_${symTag}_${dateStr}_${focusSlug}`);
+
+  let id = baseId;
+  let counter = 2;
+  while (existsSync(resolve(REPORTS_DIR, `${id}.json`))) {
+    id = `${baseId}_${counter}`;
+    counter++;
+  }
+
+  const stored = {
+    ...parsed,
+    type: "stonks_comparison",
+    savedAt: new Date().toISOString(),
+  };
+  writeFileAtomic(
+    resolve(REPORTS_DIR, `${id}.json`),
+    JSON.stringify(stored, null, 2) + "\n"
+  );
+  return { id, comparison: stored };
+}
+
+export function listComparisons(): ComparisonSummary[] {
+  ensureReportsDir();
+  const files = readdirSync(REPORTS_DIR).filter(
+    (f) => f.startsWith("compare_") && f.endsWith(".json")
+  );
+  const items: ComparisonSummary[] = [];
+
+  for (const file of files) {
+    try {
+      const id = file.slice(0, -".json".length);
+      const data = JSON.parse(
+        readFileSync(resolve(REPORTS_DIR, file), "utf-8")
+      ) as Record<string, any>;
+      const verd = data.verdict ?? {};
+      const ranks = Array.isArray(data.rankings) ? data.rankings : [];
+      const symbols = ranks
+        .map((r: any) => String(r?.symbol || "").toUpperCase())
+        .filter(Boolean);
+      items.push({
+        id,
+        date: String(data.date || ""),
+        symbols,
+        focus: String(data.focus || "Balanced"),
+        verdictType: String(verd.decisionType || "Comparison"),
+        winnerSymbol: String(verd.winnerSymbol || symbols[0] || "").toUpperCase(),
+        headline: String(verd.headline || ""),
+        savedAt: String(data.savedAt || data.date || ""),
+      });
+    } catch {
+      // skip invalid file
+    }
+  }
+
+  items.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  return items;
+}

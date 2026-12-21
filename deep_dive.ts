@@ -1,5 +1,5 @@
-import { writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { LATEST_DEEP_DIVE_PROMPT_FILE } from "./src/config.ts";
+import { writeClipboardUtf8, writeFileAtomic } from "./src/platform.ts";
 
 const saveFile = process.argv.includes("--file");
 const rawArgs = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -259,22 +259,16 @@ ${singleReportSchema}
 \`\`\`
 `;
 
-execFileSync(
-  "powershell",
-  [
-    "-NoProfile",
-    "-Command",
-    "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; [Console]::In.ReadToEnd() | Set-Clipboard",
-  ],
-  { input: prompt, encoding: "utf-8" }
-);
+// Always persist latest prompt so the GUI never races the OS clipboard
+writeFileAtomic(LATEST_DEEP_DIVE_PROMPT_FILE, prompt);
+writeClipboardUtf8(prompt);
 
 const label = isBatch ? `${tickers.length} stocks (${tickers.join(", ")})` : primaryTicker;
 if (saveFile) {
   const outFile = isBatch
     ? `deep_dive_batch_${tickers.slice(0, 4).join("_")}_${today}.md`
     : `deep_dive_${primaryTicker}.md`;
-  writeFileSync(outFile, prompt, "utf-8");
+  writeFileAtomic(outFile, prompt);
   console.log(`Done! Saved ${outFile} AND copied to your clipboard.`);
 } else {
   console.log(`Done! Deep-dive research prompt for ${label} copied to your clipboard.`);

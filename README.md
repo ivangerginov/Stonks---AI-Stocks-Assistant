@@ -23,5 +23,6 @@ A local-first desktop app for finding quality stocks, running AI-assisted deep d
 ## Notes
 
 - **Customize everything in Settings:** Scanner cutoffs, S&P 500 alert thresholds, cooldowns, automatic scan interval (every X days), notification sounds, and your Discord webhook can all be changed in the app's **Settings** page (with one-click reset to defaults).
-- **Local data stays local:** Your watchlist (`alerts.json`), settings & Discord webhook (`settings.json`), and saved reports (`reports/`) are gitignored and never leave your machine.
-- **CLI / Task Scheduler:** Running `Stonks.bat --auto` runs the alert check headlessly without opening a browser window.
+- **Local data stays local:** Your watchlist (`alerts.json`), settings & Discord webhook (`settings.json`), fundamentals cache (`reports/fundamentals_cache.json`), and saved reports (`reports/`) are gitignored and never leave your machine.
+- **CLI / Task Scheduler:** Running `Stonks.bat --auto` runs the alert check headlessly without opening a browser window. Startup errors from the launcher are logged to `stonks.log`.
+- **Tests:** Run `node --test test/*.test.ts` (or `npm test`) to execute the zero-dependency unit and integration test suite.

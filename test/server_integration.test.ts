@@ -1,0 +1,243 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { request as httpRequest } from "node:http";
+
+const PORT = 38471;
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+const tempDir = mkdtempSync(join(tmpdir(), "stonks-srv-"));
+let serverProc: ChildProcess | null = null;
+
+async function waitForHealth(timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${BASE_URL}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  throw new Error("Server did not become healthy in time");
+}
+
+function rawHttp(
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body?: string
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolveP, rejectP) => {
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: PORT,
+        method,
+        path,
+        headers,
+      },
+      (res) => {
+        let data = "";
+        res.setEncoding("utf-8");
+        res.on("data", (chunk) => {
+          data += chunk;
+        });
+        res.on("end", () => resolveP({ status: res.statusCode ?? 0, body: data }));
+      }
+    );
+    req.on("error", rejectP);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+before(async () => {
+  serverProc = spawn(process.execPath, [resolve("gui.ts")], {
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      STONKS_DATA_DIR: tempDir,
+    },
+    stdio: "pipe",
+  });
+  await waitForHealth();
+});
+
+after(async () => {
+  try {
+    await fetch(`${BASE_URL}/api/shutdown`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Stonks-Client": "1" },
+      body: "{}",
+    });
+  } catch {
+    // ignore
+  }
+  if (serverProc && serverProc.exitCode === null) {
+    await new Promise<void>((resolveP) => {
+      const t = setTimeout(() => {
+        serverProc?.kill("SIGKILL");
+        resolveP();
+      }, 1500);
+      serverProc?.once("exit", () => {
+        clearTimeout(t);
+        resolveP();
+      });
+    });
+  }
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe("gui.ts server integration", () => {
+  it("serves static html, css, js, and health", async () => {
+    const htmlRes = await fetch(`${BASE_URL}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.ok(html.includes('href="/app.css"'));
+    assert.ok(html.includes('src="/app.js"'));
+    assert.ok(html.includes('sandbox="allow-same-origin allow-modals"'));
+
+    const cssRes = await fetch(`${BASE_URL}/app.css`);
+    assert.equal(cssRes.status, 200);
+    assert.match(cssRes.headers.get("content-type") ?? "", /text\/css/);
+
+    const jsRes = await fetch(`${BASE_URL}/app.js`);
+    assert.equal(jsRes.status, 200);
+    assert.match(jsRes.headers.get("content-type") ?? "", /javascript/);
+  });
+
+  it("blocks DNS rebinding, cross-origin POST, and text/plain CSRF", async () => {
+    const badHost = await rawHttp("GET", "/api/settings", {
+      Host: "evil.example:38471",
+    });
+    assert.equal(badHost.status, 403);
+
+    const badOrigin = await rawHttp(
+      "POST",
+      "/api/settings",
+      {
+        Host: `127.0.0.1:${PORT}`,
+        Origin: "https://evil.example",
+        "Content-Type": "application/json",
+      },
+      "{}"
+    );
+    assert.equal(badOrigin.status, 403);
+
+    const textPlainCsrf = await rawHttp(
+      "POST",
+      "/api/settings",
+      {
+        Host: `127.0.0.1:${PORT}`,
+        "Content-Type": "text/plain",
+      },
+      "{}"
+    );
+    assert.equal(textPlainCsrf.status, 403);
+  });
+
+  it("supports settings CRUD, reset, and cache clear", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+    const getRes = await fetch(`${BASE_URL}/api/settings`);
+    assert.equal(getRes.status, 200);
+    const getJson = (await getRes.json()) as any;
+    assert.equal(getJson.settings.scanner.cacheTtlDays, 7);
+    assert.deepEqual(getJson.cacheInfo, { entries: 0, sizeBytes: 0 });
+
+    const postRes = await fetch(`${BASE_URL}/api/settings`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ scanner: { minRoicPct: 16.5, cacheTtlDays: 3 } }),
+    });
+    assert.equal(postRes.status, 200);
+    const postJson = (await postRes.json()) as any;
+    assert.equal(postJson.settings.scanner.minRoicPct, 16.5);
+    assert.equal(postJson.settings.scanner.cacheTtlDays, 3);
+
+    const clearRes = await fetch(`${BASE_URL}/api/cache/clear`, {
+      method: "POST",
+      headers,
+      body: "{}",
+    });
+    assert.equal(clearRes.status, 200);
+  });
+
+  it("supports alerts CRUD including convertToEur", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+    const addRes = await fetch(`${BASE_URL}/api/alerts`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        symbol: "CPRT",
+        label: "Copart",
+        target: 40,
+        direction: "below",
+        convertToEur: true,
+      }),
+    });
+    assert.equal(addRes.status, 200);
+    const addJson = (await addRes.json()) as any;
+    assert.equal(addJson.alert.convertToEur, true);
+
+    const delRes = await fetch(`${BASE_URL}/api/alerts/CPRT`, {
+      method: "DELETE",
+      headers: { "X-Stonks-Client": "1" },
+    });
+    assert.equal(delRes.status, 200);
+  });
+
+  it("sanitizes pasted HTML reports and sets strict CSP header", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+    const rawHtml = `<!DOCTYPE html><html><body><h1>ACME (ACME)</h1><script>alert(1)</script></body></html>`;
+    const saveRes = await fetch(`${BASE_URL}/api/reports`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ rawText: rawHtml }),
+    });
+    assert.equal(saveRes.status, 200);
+    const saved = (await saveRes.json()) as any;
+
+    const htmlRes = await fetch(`${BASE_URL}/api/reports/${saved.id}/html`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    const served = await htmlRes.text();
+    assert.equal(/<script/i.test(served), false);
+  });
+
+  it("saves same-day comparisons with different focuses under distinct IDs", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+    const makeCmp = (focus: string) =>
+      JSON.stringify({
+        date: "2026-12-21",
+        focus,
+        verdict: { decisionType: "Single winner", winnerSymbol: "CPRT", headline: focus },
+        rankings: [
+          { rank: 1, symbol: "CPRT" },
+          { rank: 2, symbol: "MSFT" },
+        ],
+      });
+
+    const r1 = (await (
+      await fetch(`${BASE_URL}/api/comparisons`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ rawText: makeCmp("Balanced") }),
+      })
+    ).json()) as any;
+
+    const r2 = (await (
+      await fetch(`${BASE_URL}/api/comparisons`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ rawText: makeCmp("Maximum 5Y upside") }),
+      })
+    ).json()) as any;
+
+    assert.notEqual(r1.id, r2.id);
+    assert.equal(r2.comparisons.length, 2);
+  });
+});

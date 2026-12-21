@@ -16,6 +16,7 @@ deep_dive_*.md
 # Local-only legacy / scratch files
 debug_*.ts
 run_alerts.bat
+stonks.log
 
 # OS / Editor
 .DS_Store

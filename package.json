@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node gui.ts --open",
     "alerts": "node check_alerts.ts",
-    "scan": "node screen_local.ts"
+    "scan": "node screen_local.ts",
+    "test": "node --test test/*.test.ts"
   },
   "dependencies": {
     "yahoo-finance2": "^4.0.6"
