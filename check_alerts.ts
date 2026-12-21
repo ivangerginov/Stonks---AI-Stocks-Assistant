@@ -9,7 +9,7 @@ import {
 } from "./src/config.ts";
 import { fetchWithTimeout, sendWindowsNotification } from "./src/platform.ts";
 import { loadAlertState, loadAlerts, saveAlertState } from "./src/alerts_store.ts";
-import { normalizeCurrencyAndPrice } from "./src/screener_core.ts";
+import { fetchLatestPrice } from "./src/market_data.ts";
 
 const IS_MANUAL = process.argv.includes("--manual");
 const JSON_EVENTS = process.argv.includes("--json-events");
@@ -122,38 +122,6 @@ async function fetchFearAndGreed(): Promise<{
     return { score: fg.score, rating: fg.rating.toLowerCase() };
   } catch (err) {
     console.warn("Failed to fetch Fear & Greed:", err instanceof Error ? err.message : String(err));
-    return null;
-  }
-}
-
-async function fetchLatestPrice(
-  symbol: string
-): Promise<{ price: number; currency: string } | null> {
-  try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-      symbol
-    )}?range=5d&interval=1d`;
-    const res = await fetchWithTimeout(
-      url,
-      { headers: { "User-Agent": "Mozilla/5.0 (compatible; PriceAlertBot/1.0)" } },
-      FETCH_TIMEOUT_MS
-    );
-    if (!res.ok) return null;
-
-    const data = (await res.json()) as any;
-    const result = data?.chart?.result?.[0];
-    const closes: number[] = (
-      result?.indicators?.quote?.[0]?.close ?? []
-    ).filter((v: unknown): v is number => typeof v === "number" && Number.isFinite(v));
-    if (closes.length === 0) return null;
-
-    const rawPrice = closes[closes.length - 1];
-    const rawCurr = result?.meta?.currency ?? "USD";
-    const normalized = normalizeCurrencyAndPrice(rawCurr, rawPrice);
-    if (normalized.price === null || !Number.isFinite(normalized.price)) return null;
-    return { price: normalized.price, currency: normalized.currency };
-  } catch (err) {
-    console.warn(`Failed to fetch price for ${symbol}:`, err instanceof Error ? err.message : String(err));
     return null;
   }
 }
@@ -295,11 +263,14 @@ async function main() {
     const symKey = String(item.symbol ?? "").trim().toUpperCase();
     if (!symKey) continue;
 
-    const quote = await fetchLatestPrice(symKey);
+    const quote = await fetchLatestPrice(symKey, FETCH_TIMEOUT_MS, {
+      includeSparkline: true,
+    });
     if (!quote) continue;
 
     let price = quote.price;
     let effectiveCurrency = quote.currency;
+    let sparkline = quote.sparkline;
 
     if (item.convertToEur && quote.currency !== "EUR") {
       const pair = `EUR${quote.currency}=X`;
@@ -316,6 +287,9 @@ async function main() {
         continue;
       }
       price = price / rate;
+      if (sparkline && sparkline.length > 0) {
+        sparkline = sparkline.map((v) => Math.round((v / rate) * 1000) / 1000);
+      }
       effectiveCurrency = "EUR";
     }
 
@@ -330,6 +304,7 @@ async function main() {
       currency: effectiveCurrency,
       checkedAt: new Date().toISOString(),
       convertedToEur: Boolean(item.convertToEur),
+      ...(sparkline && sparkline.length >= 2 ? { sparkline } : {}),
     };
 
     emitEvent("price_check", {

@@ -27,6 +27,7 @@ export interface AlertQuoteSnapshot {
   currency: string;
   checkedAt: string;
   convertedToEur?: boolean;
+  sparkline?: number[];
 }
 
 export interface MarketPulseSnapshot {

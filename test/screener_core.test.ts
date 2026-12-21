@@ -13,6 +13,7 @@ import {
   extractTtmFromQuarterly,
   filterAcwiByRegion,
   getCachedFinancials,
+  isExcludedSector,
   isQuarterlySpanValid,
   loadFundamentalsCache,
   mapAcwiToYahooSymbol,
@@ -323,6 +324,16 @@ describe("extractSecFinancialsFromCompanyFacts", () => {
     assert.equal(fin.debt, 125); // 100 LT + 25 ST
     assert.equal(fin.sbc, 0); // stale 2022 SBC rejected
     assert.ok(Math.abs(fin.revGrowthPct - 10) < 0.001);
+  });
+});
+
+describe("sector exclusion", () => {
+  it("excludes Financial Services and Real Estate case-insensitively", () => {
+    assert.equal(isExcludedSector("Financial Services"), true);
+    assert.equal(isExcludedSector("real estate"), true);
+    assert.equal(isExcludedSector("Technology"), false);
+    assert.equal(isExcludedSector(undefined), false);
+    assert.equal(isExcludedSector(""), false);
   });
 });
 

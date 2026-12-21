@@ -18,6 +18,7 @@
         deletingSymbol: null,
         deletingReportId: null,
         deletingComparisonId: null,
+        watchlistSort: "default",
         targetDrawerOpen: false,
         shuttingDown: false
       };
@@ -1283,9 +1284,12 @@
           showToast(p.headline);
           if (p.action === "screen") {
             loadLastScanSkipped();
+            loadSettings();
             if (!state.settings || state.settings.notifications.soundOnScanComplete) {
               playCompletionChime();
             }
+          } else if (p.action === "alerts") {
+            loadAlerts();
           }
         } else if (wasRunning && p.phase === "cancelled") {
           showToast("Operation stopped", "info");
@@ -1480,10 +1484,136 @@
         }
       });
 
+      var alertsLastSp500 = document.getElementById("alertsLastSp500");
+      var alertsLastFg = document.getElementById("alertsLastFg");
+      var alertsLastCheckedHint = document.getElementById("alertsLastCheckedHint");
+      var refreshLivePricesBtn = document.getElementById("refreshLivePricesBtn");
+      var watchlistSortSelect = document.getElementById("watchlistSortSelect");
+
+      if (watchlistSortSelect) {
+        watchlistSortSelect.addEventListener("change", function () {
+          state.watchlistSort = watchlistSortSelect.value || "default";
+          renderAlerts();
+        });
+      }
+
+      function getSortedAlerts(list) {
+        var copy = list.slice();
+        if (state.watchlistSort === "symbol") {
+          copy.sort(function (a, b) {
+            return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+          });
+          return copy;
+        }
+        if (state.watchlistSort === "closest") {
+          var score = function (item) {
+            if (!item.lastQuote || !Number.isFinite(Number(item.lastQuote.price))) {
+              return { bucket: 2, dist: Infinity };
+            }
+            var price = Number(item.lastQuote.price);
+            var target = Number(item.target);
+            if (!Number.isFinite(target) || target <= 0) {
+              return { bucket: 2, dist: Infinity };
+            }
+            var isHit =
+              (item.direction === "below" && price <= target) ||
+              (item.direction === "above" && price >= target);
+            var dist =
+              item.direction === "below"
+                ? (price - target) / target
+                : (target - price) / target;
+            return { bucket: isHit ? 0 : 1, dist: dist };
+          };
+          copy.sort(function (a, b) {
+            var sa = score(a);
+            var sb = score(b);
+            if (sa.bucket !== sb.bucket) return sa.bucket - sb.bucket;
+            return sa.dist - sb.dist;
+          });
+        }
+        return copy;
+      }
+
+      function buildSparklineSvg(points, target) {
+        var w = 76;
+        var h = 22;
+        var pad = 2;
+        var vals = points.filter(function (v) { return typeof v === "number" && Number.isFinite(v); });
+        if (vals.length < 2) return null;
+
+        var min = Math.min.apply(null, vals);
+        var max = Math.max.apply(null, vals);
+        var tNum = Number(target);
+        var showTargetLine = Number.isFinite(tNum) && tNum >= min && tNum <= max;
+        var span = max - min || 1;
+        var toY = function (v) { return (pad + (1 - (v - min) / span) * (h - pad * 2)).toFixed(1); };
+        var stepX = (w - pad * 2) / (vals.length - 1);
+
+        var coords = vals.map(function (v, idx) {
+          return (pad + idx * stepX).toFixed(1) + "," + toY(v);
+        }).join(" ");
+
+        var ns = "http://www.w3.org/2000/svg";
+        var svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+        svg.setAttribute("class", "sparkline-svg");
+        svg.setAttribute("aria-label", "3-month price trend");
+
+        if (showTargetLine) {
+          var tLine = document.createElementNS(ns, "line");
+          tLine.setAttribute("x1", String(pad));
+          tLine.setAttribute("x2", String(w - pad));
+          tLine.setAttribute("y1", toY(tNum));
+          tLine.setAttribute("y2", toY(tNum));
+          tLine.setAttribute("stroke", "rgba(227, 170, 58, 0.65)");
+          tLine.setAttribute("stroke-width", "1");
+          tLine.setAttribute("stroke-dasharray", "2,2");
+          svg.appendChild(tLine);
+        }
+
+        var poly = document.createElementNS(ns, "polyline");
+        var isUp = vals[vals.length - 1] >= vals[0];
+        poly.setAttribute("fill", "none");
+        poly.setAttribute("stroke", isUp ? "#2fb37c" : "#f06e75");
+        poly.setAttribute("stroke-width", "1.6");
+        poly.setAttribute("stroke-linejoin", "round");
+        poly.setAttribute("stroke-linecap", "round");
+        poly.setAttribute("points", coords);
+        svg.appendChild(poly);
+
+        return svg;
+      }
+
+      function renderMarketPulse(pulse) {
+        if (!alertsLastSp500 || !alertsLastFg) return;
+        if (!pulse) {
+          alertsLastSp500.textContent = "Not checked yet";
+          alertsLastFg.textContent = "Not checked yet";
+          return;
+        }
+        if (pulse.sp500 && Number.isFinite(Number(pulse.sp500.latest))) {
+          var chg = Number(pulse.sp500.change1dPct);
+          var sign = chg >= 0 ? "+" : "";
+          alertsLastSp500.textContent = Number(pulse.sp500.latest).toFixed(2) + " (" + sign + chg.toFixed(2) + "%)";
+        } else {
+          alertsLastSp500.textContent = "Unavailable";
+        }
+        if (pulse.fearAndGreed && Number.isFinite(Number(pulse.fearAndGreed.score))) {
+          alertsLastFg.textContent = Number(pulse.fearAndGreed.score).toFixed(0) + " · " + String(pulse.fearAndGreed.rating || "");
+        } else {
+          alertsLastFg.textContent = "Unavailable";
+        }
+        if (alertsLastCheckedHint && pulse.checkedAt) {
+          var dt = formatHumanDate(pulse.checkedAt);
+          if (dt) alertsLastCheckedHint.textContent = "Last market pulse: " + dt + ". Run check again to refresh and send Discord alerts on trigger.";
+        }
+      }
+
       async function loadAlerts() {
         try {
           var data = await apiJson("/api/alerts");
           state.alerts = data.alerts || [];
+          renderMarketPulse(data.lastMarketPulse || null);
           renderAlerts();
           syncQuickAddHint();
         } catch (err) {
@@ -1500,9 +1630,29 @@
 
       refreshAlertsBtn.addEventListener("click", function () {
         loadAlerts().then(function () {
-          showToast("Watchlist refreshed", "info");
+          showToast("Watchlist reloaded", "info");
         });
       });
+
+      if (refreshLivePricesBtn) {
+        refreshLivePricesBtn.addEventListener("click", async function () {
+          refreshLivePricesBtn.disabled = true;
+          try {
+            var res = await apiJson("/api/alerts/refresh-prices", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}"
+            });
+            state.alerts = res.alerts || state.alerts;
+            renderAlerts();
+            showToast("Refreshed live prices for " + (res.refreshedCount || 0) + " stock(s)!");
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            refreshLivePricesBtn.disabled = false;
+          }
+        });
+      }
 
       function createInput(id, type, value, placeholder, extraClass) {
         var inp = document.createElement("input");
@@ -1676,7 +1826,7 @@
           return;
         }
 
-        state.alerts.forEach(function (alert) {
+        getSortedAlerts(state.alerts).forEach(function (alert) {
           var symKey = String(alert.symbol || "").toUpperCase();
           if (state.editingSymbol === symKey) {
             alertsTbody.appendChild(buildEditRow(alert));
@@ -1726,6 +1876,20 @@
             gapSpan.textContent = hit ? "TRIGGERED" : (gap >= 0 ? "+" : "") + gap.toFixed(1) + "%";
             sub.appendChild(gapSpan);
             tdTgt.appendChild(sub);
+            if (Array.isArray(alert.lastQuote.sparkline) && alert.lastQuote.sparkline.length >= 2) {
+              var spWrap = document.createElement("div");
+              spWrap.className = "sparkline-wrap";
+              var spSvg = buildSparklineSvg(alert.lastQuote.sparkline, tgtVal);
+              if (spSvg) {
+                spWrap.appendChild(spSvg);
+                var spLbl = document.createElement("span");
+                spLbl.className = "setting-hint";
+                spLbl.style.fontSize = "10px";
+                spLbl.textContent = "3M";
+                spWrap.appendChild(spLbl);
+                tdTgt.appendChild(spWrap);
+              }
+            }
           }
           tr.appendChild(tdTgt);
 
@@ -1827,6 +1991,15 @@
       var setMaxDilution = document.getElementById("setMaxDilution");
       var setMaxSbc = document.getElementById("setMaxSbc");
       var setCacheTtlDays = document.getElementById("setCacheTtlDays");
+      var setExcludeFinancials = document.getElementById("setExcludeFinancials");
+      var setGeminiApiKey = document.getElementById("setGeminiApiKey");
+      var setGeminiModel = document.getElementById("setGeminiModel");
+      var exportBackupBtn = document.getElementById("exportBackupBtn");
+      var importBackupBtn = document.getElementById("importBackupBtn");
+      var importBackupFile = document.getElementById("importBackupFile");
+      var stage2AiRunBtn = document.getElementById("stage2AiRunBtn");
+      var ddAiRunBtn = document.getElementById("ddAiRunBtn");
+      var cmpAiRunBtn = document.getElementById("cmpAiRunBtn");
       var clearCacheBtn = document.getElementById("clearCacheBtn");
       var cacheStatusHint = document.getElementById("cacheStatusHint");
       var setSp1d = document.getElementById("setSp1d");
@@ -1944,6 +2117,16 @@
 
         setSoundDone.checked = Boolean(cfg.notifications.soundOnScanComplete);
         setWinNotifyDone.checked = Boolean(cfg.notifications.windowsNotifyOnScanComplete);
+        if (setExcludeFinancials) {
+          setExcludeFinancials.checked = cfg.scanner.excludeFinancialsAndReits !== false;
+        }
+        var aiCfg = cfg.ai || { geminiApiKey: "", geminiModel: "gemini-2.5-flash" };
+        if (setGeminiApiKey) setGeminiApiKey.value = String(aiCfg.geminiApiKey || "");
+        if (setGeminiModel) setGeminiModel.value = String(aiCfg.geminiModel || "gemini-2.5-flash");
+        var hasAiKey = Boolean(aiCfg.geminiApiKey && aiCfg.geminiApiKey.trim());
+        [stage2AiRunBtn, ddAiRunBtn, cmpAiRunBtn].forEach(function (btn) {
+          if (btn) btn.style.display = hasAiKey ? "inline-flex" : "none";
+        });
         setDiscordWebhook.value = String(cfg.notifications.discordWebhookUrl || "");
         syncHelpWithSettings(cfg);
       }
@@ -1980,7 +2163,8 @@
               min1yRevGrowthPct: Number(setMinRevGrowth.value),
               max1yShareChgPct: Number(setMaxDilution.value),
               maxSbcToOcfPct: Number(setMaxSbc.value),
-              cacheTtlDays: setCacheTtlDays ? Math.max(0, Math.round(Number(setCacheTtlDays.value) || 0)) : 7
+              cacheTtlDays: setCacheTtlDays ? Math.max(0, Math.round(Number(setCacheTtlDays.value) || 0)) : 7,
+              excludeFinancialsAndReits: setExcludeFinancials ? setExcludeFinancials.checked : true
             },
             alerts: {
               sp5001dDropPct: -Math.abs(Number(setSp1d.value)),
@@ -2001,6 +2185,10 @@
               soundOnScanComplete: setSoundDone.checked,
               windowsNotifyOnScanComplete: setWinNotifyDone.checked,
               discordWebhookUrl: setDiscordWebhook.value.trim()
+            },
+            ai: {
+              geminiApiKey: setGeminiApiKey ? setGeminiApiKey.value.trim() : "",
+              geminiModel: setGeminiModel && setGeminiModel.value.trim() ? setGeminiModel.value.trim() : "gemini-2.5-flash"
             }
           };
           var res = await apiJson("/api/settings", {
@@ -3206,6 +3394,103 @@
           showToast(err.message, "error");
         }
       });
+
+      // --- Optional Gemini API 1-Click Mode & Backup/Restore ---
+      async function runGeminiDirect(btn, payload, onResult) {
+        if (!btn) return;
+        var origLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "⏳ Thinking...";
+        try {
+          var res = await apiJson("/api/ai/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (!res.rawText) throw new Error("Empty response from Gemini.");
+          await onResult(res.rawText);
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origLabel;
+        }
+      }
+
+      if (stage2AiRunBtn) {
+        stage2AiRunBtn.addEventListener("click", function () {
+          runGeminiDirect(stage2AiRunBtn, { source: "stage2" }, submitStage2Raw);
+        });
+      }
+      if (ddAiRunBtn) {
+        ddAiRunBtn.addEventListener("click", function () {
+          runGeminiDirect(ddAiRunBtn, { source: "deep_dive" }, submitDeepDiveRaw);
+        });
+      }
+      if (cmpAiRunBtn) {
+        cmpAiRunBtn.addEventListener("click", function () {
+          if (!compareState.lastPrompt) {
+            showToast("Generate a comparison prompt first", "error");
+            return;
+          }
+          runGeminiDirect(cmpAiRunBtn, { prompt: compareState.lastPrompt }, submitComparisonRaw);
+        });
+      }
+
+      if (exportBackupBtn) {
+        exportBackupBtn.addEventListener("click", async function () {
+          try {
+            var res = await fetch("/api/backup/export", {
+              headers: { "X-Stonks-Client": "1" }
+            });
+            if (!res.ok) throw new Error("Export failed (" + res.status + ")");
+            var blob = await res.blob();
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = "stonks-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            showToast("Downloaded backup JSON!");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      }
+
+      if (importBackupBtn && importBackupFile) {
+        importBackupBtn.addEventListener("click", function () {
+          importBackupFile.click();
+        });
+        importBackupFile.addEventListener("change", async function () {
+          var file = importBackupFile.files && importBackupFile.files[0];
+          importBackupFile.value = "";
+          if (!file) return;
+          try {
+            var text = await file.text();
+            var parsed = JSON.parse(text);
+            var res = await apiJson("/api/backup/import", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(parsed)
+            });
+            showToast(
+              "Restored backup (" +
+              (res.reportsRestored || 0) + " reports, " +
+              (res.comparisonsRestored || 0) + " comparisons)"
+            );
+            loadSettings();
+            loadAlerts();
+            loadStage2();
+            loadSavedReports();
+            loadComparisons();
+          } catch (err) {
+            showToast("Import failed: " + err.message, "error");
+          }
+        });
+      }
 
       // --- Init ---
       loadSettings();

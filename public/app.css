@@ -3016,3 +3016,24 @@
     .quote-gap.hit {
       color: var(--gold-ink);
     }
+
+    .watchlist-sort {
+      width: auto;
+      min-width: 145px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+    }
+
+    .sparkline-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .sparkline-svg {
+      display: block;
+      width: 76px;
+      height: 22px;
+      overflow: visible;
+    }

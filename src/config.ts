@@ -43,6 +43,7 @@ export interface ScannerSettings {
   max1yShareChgPct: number;
   maxSbcToOcfPct: number;
   cacheTtlDays: number;
+  excludeFinancialsAndReits: boolean;
 }
 
 export interface AlertSettings {
@@ -68,11 +69,17 @@ export interface NotificationSettings {
   discordWebhookUrl: string;
 }
 
+export interface AiSettings {
+  geminiApiKey: string;
+  geminiModel: string;
+}
+
 export interface AppSettings {
   scanner: ScannerSettings;
   alerts: AlertSettings;
   autoScan: AutoScanSettings;
   notifications: NotificationSettings;
+  ai: AiSettings;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -84,6 +91,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     max1yShareChgPct: 2.0,
     maxSbcToOcfPct: 20.0,
     cacheTtlDays: 7,
+    excludeFinancialsAndReits: true,
   },
   alerts: {
     sp5001dDropPct: -2.0,
@@ -105,6 +113,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     windowsNotifyOnScanComplete: true,
     discordWebhookUrl: "",
   },
+  ai: {
+    geminiApiKey: "",
+    geminiModel: "gemini-2.5-flash",
+  },
 };
 
 export function cloneDefaultSettings(): AppSettings {
@@ -113,6 +125,7 @@ export function cloneDefaultSettings(): AppSettings {
     alerts: { ...DEFAULT_SETTINGS.alerts },
     autoScan: { ...DEFAULT_SETTINGS.autoScan },
     notifications: { ...DEFAULT_SETTINGS.notifications },
+    ai: { ...DEFAULT_SETTINGS.ai },
   };
 }
 
@@ -169,6 +182,10 @@ export function mergeSettingsPatch(
     raw.notifications && typeof raw.notifications === "object"
       ? (raw.notifications as Record<string, unknown>)
       : {};
+  const aiIn =
+    raw.ai && typeof raw.ai === "object"
+      ? (raw.ai as Record<string, unknown>)
+      : {};
 
   return {
     scanner: {
@@ -179,6 +196,10 @@ export function mergeSettingsPatch(
       max1yShareChgPct: asNum(sIn.max1yShareChgPct, base.scanner.max1yShareChgPct),
       maxSbcToOcfPct: asNum(sIn.maxSbcToOcfPct, base.scanner.maxSbcToOcfPct),
       cacheTtlDays: asNonNegInt(sIn.cacheTtlDays, base.scanner.cacheTtlDays),
+      excludeFinancialsAndReits: asBool(
+        sIn.excludeFinancialsAndReits,
+        base.scanner.excludeFinancialsAndReits
+      ),
     },
     alerts: {
       sp5001dDropPct: asNeg(aIn.sp5001dDropPct, base.alerts.sp5001dDropPct),
@@ -221,6 +242,16 @@ export function mergeSettingsPatch(
           ? nIn.discordWebhookUrl.trim()
           : base.notifications.discordWebhookUrl,
     },
+    ai: {
+      geminiApiKey:
+        typeof aiIn.geminiApiKey === "string"
+          ? aiIn.geminiApiKey.trim()
+          : base.ai.geminiApiKey,
+      geminiModel:
+        typeof aiIn.geminiModel === "string" && aiIn.geminiModel.trim()
+          ? aiIn.geminiModel.trim()
+          : base.ai.geminiModel,
+    },
   };
 }
 
@@ -245,6 +276,13 @@ export function resetSettingsSection(
             discordWebhookUrl: current.notifications.discordWebhookUrl,
           }
         : current.notifications,
+    ai:
+      section === "ai" || section === "all"
+        ? {
+            ...defaults.ai,
+            geminiApiKey: current.ai.geminiApiKey,
+          }
+        : current.ai,
   };
 }
 

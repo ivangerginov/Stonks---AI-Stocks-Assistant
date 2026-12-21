@@ -8,13 +8,19 @@ const tempDir = mkdtempSync(join(tmpdir(), "stonks-reports-"));
 process.env.STONKS_DATA_DIR = tempDir;
 
 const {
+  exportBackupBundle,
   extractDeepDiveObjectsFromAiText,
   extractJsonObjectFromAiText,
+  importBackupBundle,
+  isValidComparisonId,
+  isValidReportId,
   listComparisons,
   renderDeepDiveJsonAsHtml,
+  safeFileId,
   sanitizeRawHtmlReport,
   saveComparison,
 } = await import("../src/reports.ts");
+const { cloneDefaultSettings } = await import("../src/config.ts");
 
 describe("AI JSON extraction", () => {
   it("parses fenced JSON, raw JSON, and trailing commas", () => {
@@ -80,26 +86,61 @@ describe("renderDeepDiveJsonAsHtml & XSS hardening", () => {
   });
 });
 
-describe("comparison filename uniqueness", () => {
-  it("stores same-day comparisons with different focuses under distinct IDs", () => {
-    try {
-      const base = {
-        date: "2026-12-21",
-        verdict: { decisionType: "Single winner", winnerSymbol: "CPRT", headline: "Pick CPRT" },
-        rankings: [
-          { rank: 1, symbol: "CPRT" },
-          { rank: 2, symbol: "NFLX" },
-        ],
-      };
-      const first = saveComparison({ ...base, focus: "Balanced (upside + safety)" });
-      const second = saveComparison({ ...base, focus: "Maximum 5Y upside" });
-      const third = saveComparison({ ...base, focus: "Balanced (upside + safety)" });
+describe("ID hardening & backup round-trip", () => {
+  it("blocks path traversal and enforces report/comparison prefixes", () => {
+    assert.equal(safeFileId("../../settings.json"), "settings.json");
+    assert.equal(safeFileId("...hidden..."), "hidden");
+    assert.equal(isValidReportId("deep_dive_CPRT_2026-12-21"), true);
+    assert.equal(isValidReportId("latest_stage2"), false);
+    assert.equal(isValidComparisonId("compare_CPRT_NFLX_2026-12-21_balanced"), true);
+    assert.equal(isValidComparisonId("fundamentals_cache"), false);
+  });
 
-      assert.notEqual(first.id, second.id);
-      assert.notEqual(first.id, third.id);
-      assert.equal(listComparisons().length, 3);
+  it("exports and imports backups while sanitizing HTML reports", () => {
+    try {
+      const defaults = cloneDefaultSettings();
+      const bundle = exportBackupBundle(defaults, {
+        format: "array",
+        list: [{ symbol: "MSFT", target: 350, direction: "below" }],
+      });
+      bundle.reports.push({
+        id: "deep_dive_XSS_2026-12-21",
+        format: "html",
+        html: "<!DOCTYPE html><html><body><h1>XSS</h1><script>evil()</script></body></html>",
+      });
+      // Non-prefixed report ID must be ignored on import
+      bundle.reports.push({
+        id: "latest_stage2",
+        format: "json",
+        data: { evil: true },
+      });
+
+      const res = importBackupBundle(bundle as unknown as Record<string, unknown>, defaults);
+      assert.equal(res.restoredSettings, true);
+      assert.equal(res.restoredAlerts, true);
+      assert.equal(res.reportsRestored, 1);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("comparison filename uniqueness", () => {
+  it("stores same-day comparisons with different focuses under distinct IDs", () => {
+    const base = {
+      date: "2026-12-21",
+      verdict: { decisionType: "Single winner", winnerSymbol: "CPRT", headline: "Pick CPRT" },
+      rankings: [
+        { rank: 1, symbol: "CPRT" },
+        { rank: 2, symbol: "NFLX" },
+      ],
+    };
+    const first = saveComparison({ ...base, focus: "Balanced (upside + safety)" });
+    const second = saveComparison({ ...base, focus: "Maximum 5Y upside" });
+    const third = saveComparison({ ...base, focus: "Balanced (upside + safety)" });
+
+    assert.notEqual(first.id, second.id);
+    assert.notEqual(first.id, third.id);
+    assert.equal(listComparisons().length, 3);
   });
 });

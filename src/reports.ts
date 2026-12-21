@@ -11,8 +11,12 @@ import {
   SKIPPED_REPORT_FILE,
   STAGE2_FILE,
   TEMPLATE_V13_FILE,
+  mergeSettingsPatch,
+  saveSettings,
+  type AppSettings,
 } from "./config.ts";
 import { writeFileAtomic } from "./platform.ts";
+import { saveAlerts, type AlertsStore } from "./alerts_store.ts";
 
 export interface Stage2Survivor {
   symbol: string;
@@ -77,7 +81,19 @@ export function ensureReportsDir(): void {
 }
 
 export function safeFileId(str: string): string {
-  return str.replace(/[^A-Za-z0-9._-]/g, "_").replace(/_+/g, "_");
+  return str
+    .replace(/\.\.+/g, "_")
+    .replace(/[^A-Za-z0-9._-]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^[._]+|[._]+$/g, "");
+}
+
+export function isValidReportId(id: string): boolean {
+  return id.startsWith("deep_dive_") && id.length > "deep_dive_".length;
+}
+
+export function isValidComparisonId(id: string): boolean {
+  return id.startsWith("compare_") && id.length > "compare_".length;
 }
 
 export function escapeHtml(val: unknown): string {
@@ -1412,4 +1428,206 @@ export function listComparisons(): ComparisonSummary[] {
 
   items.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   return items;
+}
+
+// --- Full Backup Export / Import ---
+
+export interface BackupReportItem {
+  id: string;
+  format: "json" | "html";
+  data?: Record<string, unknown>;
+  html?: string;
+  meta?: DeepDiveSummary;
+}
+
+export interface BackupComparisonItem {
+  id: string;
+  data: Record<string, unknown>;
+}
+
+export interface StonksBackupBundle {
+  type: "stonks_backup";
+  version: 1;
+  exportedAt: string;
+  settings: AppSettings;
+  alerts: unknown;
+  stage2: Stage2Report | null;
+  reports: BackupReportItem[];
+  comparisons: BackupComparisonItem[];
+}
+
+export function exportBackupBundle(
+  settings: AppSettings,
+  alertsStore: AlertsStore
+): StonksBackupBundle {
+  ensureReportsDir();
+  const files = readdirSync(REPORTS_DIR);
+  const reports: BackupReportItem[] = [];
+  const comparisons: BackupComparisonItem[] = [];
+
+  for (const file of files) {
+    if (file.startsWith("deep_dive_") && file.endsWith(".html")) {
+      const id = safeFileId(file.slice(0, -".html".length));
+      if (!isValidReportId(id)) continue;
+      try {
+        const html = readFileSync(resolve(REPORTS_DIR, file), "utf-8");
+        const metaPath = resolve(REPORTS_DIR, `${id}.meta.json`);
+        const meta = existsSync(metaPath)
+          ? (JSON.parse(readFileSync(metaPath, "utf-8")) as DeepDiveSummary)
+          : undefined;
+        reports.push({ id, format: "html", html, meta });
+      } catch {
+        // skip unreadable file
+      }
+    } else if (
+      file.startsWith("deep_dive_") &&
+      file.endsWith(".json") &&
+      !file.endsWith(".meta.json")
+    ) {
+      const id = safeFileId(file.slice(0, -".json".length));
+      if (!isValidReportId(id)) continue;
+      try {
+        const data = JSON.parse(
+          readFileSync(resolve(REPORTS_DIR, file), "utf-8")
+        ) as Record<string, unknown>;
+        reports.push({ id, format: "json", data });
+      } catch {
+        // skip unreadable file
+      }
+    } else if (file.startsWith("compare_") && file.endsWith(".json")) {
+      const id = safeFileId(file.slice(0, -".json".length));
+      if (!isValidComparisonId(id)) continue;
+      try {
+        const data = JSON.parse(
+          readFileSync(resolve(REPORTS_DIR, file), "utf-8")
+        ) as Record<string, unknown>;
+        comparisons.push({ id, data });
+      } catch {
+        // skip unreadable file
+      }
+    }
+  }
+
+  return {
+    type: "stonks_backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings,
+    alerts: alertsStore.format === "array" ? alertsStore.list : alertsStore.root,
+    stage2: loadStage2Report(),
+    reports,
+    comparisons,
+  };
+}
+
+export function importBackupBundle(
+  rawPayload: Record<string, unknown>,
+  currentSettings: AppSettings
+): {
+  restoredSettings: boolean;
+  restoredAlerts: boolean;
+  restoredStage2: boolean;
+  reportsRestored: number;
+  comparisonsRestored: number;
+} {
+  if (rawPayload.type !== "stonks_backup") {
+    throw new Error('Invalid backup file (expected type "stonks_backup").');
+  }
+
+  let restoredSettings = false;
+  if (rawPayload.settings && typeof rawPayload.settings === "object" && !Array.isArray(rawPayload.settings)) {
+    const merged = mergeSettingsPatch(
+      currentSettings,
+      rawPayload.settings as Record<string, unknown>
+    );
+    saveSettings(merged);
+    restoredSettings = true;
+  }
+
+  let restoredAlerts = false;
+  if (Array.isArray(rawPayload.alerts)) {
+    saveAlerts({ format: "array", list: rawPayload.alerts as any[] });
+    restoredAlerts = true;
+  } else if (rawPayload.alerts && typeof rawPayload.alerts === "object") {
+    const root = rawPayload.alerts as Record<string, unknown>;
+    if (Array.isArray(root.priceAlerts)) {
+      saveAlerts({
+        format: "object",
+        key: "priceAlerts",
+        root,
+        list: root.priceAlerts as any[],
+      });
+      restoredAlerts = true;
+    } else if (Array.isArray(root.alerts)) {
+      saveAlerts({
+        format: "object",
+        key: "alerts",
+        root,
+        list: root.alerts as any[],
+      });
+      restoredAlerts = true;
+    }
+  }
+
+  let restoredStage2 = false;
+  if (rawPayload.stage2 && typeof rawPayload.stage2 === "object" && !Array.isArray(rawPayload.stage2)) {
+    const s2 = rawPayload.stage2 as Stage2Report;
+    if (Array.isArray(s2.survivors)) {
+      saveStage2Report(s2);
+      restoredStage2 = true;
+    }
+  }
+
+  ensureReportsDir();
+  let reportsRestored = 0;
+  if (Array.isArray(rawPayload.reports)) {
+    for (const item of rawPayload.reports) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as BackupReportItem;
+      const id = safeFileId(String(rec.id || ""));
+      if (!isValidReportId(id)) continue;
+
+      if (rec.format === "html" && typeof rec.html === "string") {
+        const sanitized = sanitizeRawHtmlReport(rec.html);
+        writeFileAtomic(resolve(REPORTS_DIR, `${id}.html`), sanitized);
+        if (rec.meta && typeof rec.meta === "object") {
+          writeFileAtomic(
+            resolve(REPORTS_DIR, `${id}.meta.json`),
+            JSON.stringify({ ...rec.meta, id, format: "html" }, null, 2) + "\n"
+          );
+        }
+        reportsRestored++;
+      } else if (rec.data && typeof rec.data === "object" && !Array.isArray(rec.data)) {
+        writeFileAtomic(
+          resolve(REPORTS_DIR, `${id}.json`),
+          JSON.stringify(rec.data, null, 2) + "\n"
+        );
+        reportsRestored++;
+      }
+    }
+  }
+
+  let comparisonsRestored = 0;
+  if (Array.isArray(rawPayload.comparisons)) {
+    for (const item of rawPayload.comparisons) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as BackupComparisonItem;
+      const id = safeFileId(String(rec.id || ""));
+      if (!isValidComparisonId(id)) continue;
+      if (!rec.data || typeof rec.data !== "object" || Array.isArray(rec.data)) continue;
+      writeFileAtomic(
+        resolve(REPORTS_DIR, `${id}.json`),
+        JSON.stringify(rec.data, null, 2) + "\n"
+      );
+      comparisonsRestored++;
+    }
+  }
+
+  return {
+    restoredSettings,
+    restoredAlerts,
+    restoredStage2,
+    reportsRestored,
+    comparisonsRestored,
+  };
 }

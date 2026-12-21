@@ -2,7 +2,11 @@ import type { IncomingMessage } from "node:http";
 
 const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d+))?$/i;
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const SENSITIVE_GET_PATHS = new Set(["/api/clipboard", "/api/settings"]);
+const SENSITIVE_GET_PATHS = new Set([
+  "/api/clipboard",
+  "/api/settings",
+  "/api/backup/export",
+]);
 
 export type RequestValidationResult =
   | { ok: true }

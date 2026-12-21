@@ -22,7 +22,8 @@ A local-first desktop app for finding quality stocks, running AI-assisted deep d
 
 ## Notes
 
-- **Customize everything in Settings:** Scanner cutoffs, S&P 500 alert thresholds, cooldowns, automatic scan interval (every X days), notification sounds, and your Discord webhook can all be changed in the app's **Settings** page (with one-click reset to defaults).
+- **Customize everything in Settings:** Scanner cutoffs (including Financial Services & REIT exclusion and fundamentals cache TTL), S&P 500 alert thresholds, cooldowns, automatic scan interval, notification sounds, Discord webhook, and optional 1-click Gemini API key (with Google Search grounding for Stage 2 & Deep-Dives) can all be managed in **Settings**, plus full JSON **Backup & Restore**.
+- **Watchlist live tracking:** Click **`↻ Live prices`** on the Price Watchlist to pull current quotes and inline 3-month sparklines without triggering Discord alerts, and sort by **Closest to target** to spot actionable buys first.
 - **Local data stays local:** Your watchlist (`alerts.json`), settings & Discord webhook (`settings.json`), fundamentals cache (`reports/fundamentals_cache.json`), and saved reports (`reports/`) are gitignored and never leave your machine.
-- **CLI / Task Scheduler:** Running `Stonks.bat --auto` runs the alert check headlessly without opening a browser window. Startup errors from the launcher are logged to `stonks.log`.
+- **CLI / Task Scheduler / macOS & Linux:** Running `Stonks.bat --auto` (Windows) or `./stonks.sh --auto` (macOS/Linux) runs the alert check headlessly without opening a browser window. Startup errors from the launcher are logged to `stonks.log`.
 - **Tests:** Run `node --test test/*.test.ts` (or `npm test`) to execute the zero-dependency unit and integration test suite.

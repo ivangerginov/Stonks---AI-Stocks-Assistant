@@ -235,6 +235,7 @@
               <span class="setting-hint">After pasting the Stage 2 prompt into Gemini, bring its JSON response right back here.</span>
             </div>
             <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button id="stage2AiRunBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">✨ Run with Gemini</button>
               <button id="stage2ClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard</button>
               <button id="stage2ManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
               <button id="stage2ClearBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Clear</button>
@@ -321,6 +322,7 @@
               <span class="setting-hint">Copy Gemini's JSON response and view the formatted report cleanly right inside Stonks.</span>
             </div>
             <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button id="ddAiRunBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">✨ Run with Gemini</button>
               <button id="ddClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
               <button id="ddManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
             </div>
@@ -435,6 +437,7 @@
               <span class="setting-hint">Copy Gemini's JSON response and display the upside, risk, and tradeoff breakdown right here.</span>
             </div>
             <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button id="cmpAiRunBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">✨ Run with Gemini</button>
               <button id="cmpClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
               <button id="cmpManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
             </div>
@@ -492,17 +495,17 @@
               <span id="alertsViewCount" class="metric-value mono">0</span>
             </div>
             <div class="metric-pill">
-              <span class="metric-label">Market indicators</span>
-              <span class="metric-value">S&amp;P 500 · Fear &amp; Greed</span>
+              <span class="metric-label">S&amp;P 500</span>
+              <span id="alertsLastSp500" class="metric-value mono">Not checked yet</span>
             </div>
             <div class="metric-pill">
-              <span class="metric-label">Notifications</span>
-              <span class="metric-value">Discord on trigger</span>
+              <span class="metric-label">Fear &amp; Greed</span>
+              <span id="alertsLastFg" class="metric-value mono">Not checked yet</span>
             </div>
           </div>
 
           <div class="compare-actions-bar">
-            <span class="setting-hint">Pulls live market data and checks every price target immediately.</span>
+            <span id="alertsLastCheckedHint" class="setting-hint">Pulls live market data and checks every price target immediately.</span>
             <button id="runAlertsBtn" type="button" class="btn btn-primary" data-run-trigger>
               ▶ Run alerts check now
             </button>
@@ -528,8 +531,14 @@
             </p>
           </div>
 
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <button id="refreshAlertsBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh</button>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <select id="watchlistSortSelect" class="inline-input watchlist-sort" aria-label="Sort watchlist">
+              <option value="default">Default order</option>
+              <option value="closest">Closest to target</option>
+              <option value="symbol">Symbol A–Z</option>
+            </select>
+            <button id="refreshLivePricesBtn" type="button" class="btn btn-ghost btn-sm" title="Fetch latest prices without sending Discord alerts">↻ Live prices</button>
+            <button id="refreshAlertsBtn" type="button" class="btn btn-ghost btn-sm">↻ Reload</button>
             <button id="toggleTargetDrawerBtn" type="button" class="btn btn-gold btn-sm">+ Set target price</button>
           </div>
         </div>
@@ -882,6 +891,14 @@
               <span id="cacheStatusHint" class="setting-hint">Default: 7 days (0 disables caching)</span>
             </div>
           </div>
+
+          <div class="settings-toggles" style="margin-top: 10px;">
+            <label class="toggle-switch" for="setExcludeFinancials">
+              <input id="setExcludeFinancials" type="checkbox" checked>
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              <span class="toggle-text">Exclude Financial Services &amp; REITs (recommended — ROIC/OE distorts banks, insurers &amp; REITs)</span>
+            </label>
+          </div>
         </div>
 
         <!-- Alerts & Live Pulse Thresholds -->
@@ -1022,6 +1039,50 @@
               <button id="testWebhookBtn" type="button" class="btn btn-ghost btn-sm">Test webhook</button>
             </div>
             <span class="setting-hint">Used for daily S&amp;P 500, Fear &amp; Greed, and price target alerts. Optional — leave blank to skip Discord.</span>
+          </div>
+        </div>
+
+        <!-- Optional Gemini API (Direct 1-Click Mode) -->
+        <div class="panel panel-gold">
+          <div class="settings-panel-head">
+            <div>
+              <h3 class="help-section-title">Optional Gemini API (1-click AI mode)</h3>
+              <span class="setting-hint">Leave blank to keep using free copy/paste mode. Stored locally in settings.json only.</span>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label class="field-label" for="setGeminiApiKey">Gemini API key (optional)</label>
+              <input
+                id="setGeminiApiKey"
+                type="password"
+                class="mono"
+                placeholder="AIza... (leave blank to disable direct API buttons)"
+                autocomplete="off"
+                spellcheck="false"
+              >
+            </div>
+            <div class="field">
+              <label class="field-label" for="setGeminiModel">Model name</label>
+              <input id="setGeminiModel" type="text" class="mono" placeholder="gemini-2.5-flash" autocomplete="off" spellcheck="false">
+              <span class="setting-hint">Default: gemini-2.5-flash</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Backup & Restore -->
+        <div class="panel">
+          <div class="settings-panel-head">
+            <div>
+              <h3 class="help-section-title">Backup &amp; restore</h3>
+              <span class="setting-hint">Export or restore your settings, watchlist, Stage 2 shortlist, deep-dive reports, and comparisons as a single JSON file.</span>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button id="exportBackupBtn" type="button" class="btn btn-ghost btn-sm">Export backup JSON</button>
+              <button id="importBackupBtn" type="button" class="btn btn-gold btn-sm">Import backup JSON</button>
+              <input id="importBackupFile" type="file" accept=".json,application/json" style="display: none;">
+            </div>
           </div>
         </div>
       </form>

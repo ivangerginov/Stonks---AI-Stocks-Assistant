@@ -123,6 +123,13 @@ export interface FundamentalsCache {
 
 const DEFAULT_TAX_RATE = 0.21;
 
+export const EXCLUDED_SECTORS = new Set(["financial services", "real estate"]);
+
+export function isExcludedSector(sector: string | undefined | null): boolean {
+  if (!sector) return false;
+  return EXCLUDED_SECTORS.has(String(sector).trim().toLowerCase());
+}
+
 export function normalizeCurrencyAndPrice(
   rawCurr: string | undefined | null,
   rawPrice: number | undefined | null

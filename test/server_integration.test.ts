@@ -240,4 +240,61 @@ describe("gui.ts server integration", () => {
     assert.notEqual(r1.id, r2.id);
     assert.equal(r2.comparisons.length, 2);
   });
+
+  it("enforces Host validation uniformly and blocks invalid report/comparison IDs", async () => {
+    const badHostHealth = await rawHttp("GET", "/api/health", {
+      Host: "evil.example:38471",
+    });
+    assert.equal(badHostHealth.status, 403);
+
+    const badHostRoot = await rawHttp("GET", "/", {
+      Host: "evil.example:38471",
+    });
+    assert.equal(badHostRoot.status, 403);
+
+    const badCmp = await fetch(`${BASE_URL}/api/comparisons/latest_stage2`);
+    assert.equal(badCmp.status, 400);
+
+    const badDel = await fetch(`${BASE_URL}/api/reports/fundamentals_cache`, {
+      method: "DELETE",
+      headers: { "X-Stonks-Client": "1" },
+    });
+    assert.equal(badDel.status, 400);
+
+    const badEncode = await fetch(`${BASE_URL}/api/reports/%E0%A4%A`);
+    assert.equal(badEncode.status, 400);
+  });
+
+  it("supports backup export/import round-trip and guards /api/ai/run", async () => {
+    const headers = { "Content-Type": "application/json", "X-Stonks-Client": "1" };
+
+    const aiNoKey = await fetch(`${BASE_URL}/api/ai/run`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ prompt: "hello" }),
+    });
+    assert.equal(aiNoKey.status, 400);
+
+    const expCrossSite = await rawHttp("GET", "/api/backup/export", {
+      Host: `127.0.0.1:${PORT}`,
+      "Sec-Fetch-Site": "cross-site",
+    });
+    assert.equal(expCrossSite.status, 403);
+
+    const expRes = await fetch(`${BASE_URL}/api/backup/export`);
+    assert.equal(expRes.status, 200);
+    assert.match(expRes.headers.get("content-disposition") ?? "", /attachment/);
+    const bundle = (await expRes.json()) as any;
+    assert.equal(bundle.type, "stonks_backup");
+
+    const impRes = await fetch(`${BASE_URL}/api/backup/import`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(bundle),
+    });
+    assert.equal(impRes.status, 200);
+    const impJson = (await impRes.json()) as any;
+    assert.equal(impJson.ok, true);
+    assert.equal(impJson.restoredSettings, true);
+  });
 });
