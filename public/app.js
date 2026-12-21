@@ -13,6 +13,8 @@
       var state = {
         view: "menu",
         settingsReturnView: "menu",
+        libraryReturnView: "menu",
+        reportReturnView: "library",
         selectedRegions: { us: true, eu: true, asia: true, sa: true, other: true },
         mode: "clipboard",
         running: false,
@@ -39,20 +41,21 @@
       var root = document.documentElement;
       var backBtn = document.getElementById("backBtn");
       var backBtnLabel = document.getElementById("backBtnLabel");
+      var libraryNavBtn = document.getElementById("libraryNavBtn");
+      var libraryNavCount = document.getElementById("libraryNavCount");
       var settingsNavBtn = document.getElementById("settingsNavBtn");
       var themeToggle = document.getElementById("themeToggle");
       var themeIcon = document.getElementById("themeIcon");
       var themeLabel = document.getElementById("themeLabel");
 
       var menuWatchlistBadge = document.getElementById("menuWatchlistBadge");
+      var menuLibraryBadge = document.getElementById("menuLibraryBadge");
       var miniRunner = document.getElementById("miniRunner");
       var miniRunnerTitle = document.getElementById("miniRunnerTitle");
       var miniRunnerSub = document.getElementById("miniRunnerSub");
       var miniRunnerPct = document.getElementById("miniRunnerPct");
 
       var regionGroup = document.getElementById("regionGroup");
-      var regionSummaryHint = document.getElementById("regionSummaryHint");
-      var outputModeGroup = document.getElementById("outputModeGroup");
       var includeDividendsToggle = document.getElementById("includeDividendsToggle");
       var dividendsToggleLabel = document.getElementById("dividendsToggleLabel");
       var bypassCacheToggle = document.getElementById("bypassCacheToggle");
@@ -136,7 +139,13 @@
       var alertsViewCount = document.getElementById("alertsViewCount");
       var alertsIdleCard = document.getElementById("alertsIdleCard");
 
-      var scanProgressHost = document.getElementById("scanProgressHost");
+      var scanInlineProgress = document.getElementById("scanInlineProgress");
+      var scanEtaText = document.getElementById("scanEtaText");
+      var scanCountText = document.getElementById("scanCountText");
+      var scanInlinePct = document.getElementById("scanInlinePct");
+      var scanInlineBar = document.getElementById("scanInlineBar");
+      var scanInlineFill = document.getElementById("scanInlineFill");
+      var scanInlineStopBtn = document.getElementById("scanInlineStopBtn");
       var analyzeProgressHost = document.getElementById("analyzeProgressHost");
       var alertsProgressHost = document.getElementById("alertsProgressHost");
       var sharedProgressStorage = document.getElementById("sharedProgressStorage");
@@ -274,14 +283,9 @@
         };
       }
 
-      function isLiveScanProgressShowing() {
-        var p = state.lastProgress;
-        return Boolean(p && p.action === "screen" && p.phase !== "idle");
-      }
-
       function syncSavedScanVisibility() {
         if (!savedScanResultsPanel) return;
-        var shouldShow = Boolean(lastScanResultsData) && !isLiveScanProgressShowing();
+        var shouldShow = Boolean(lastScanResultsData);
         savedScanResultsPanel.classList.toggle("visible", shouldShow);
       }
 
@@ -290,6 +294,7 @@
         if (!savedScanResultsPanel) return;
         if (!report) {
           savedScanResultsPanel.classList.remove("visible");
+          setCollapsibleOpen(savedScanResultsPanel, false);
           savedScanTelemetry.innerHTML = "";
           if (savedScanNextStep) savedScanNextStep.innerHTML = "";
           return;
@@ -357,7 +362,7 @@
             txt.textContent =
               "Next step: Copy the Stage 2 prompt into Gemini to filter these " +
               passedCount + (passedCount === 1 ? " company" : " companies") +
-              ", then paste Gemini's JSON response into Stage 2 · AI shortlist below to unlock stock selection & batches.";
+              ", then paste Gemini's JSON response in Step 3 below.";
             hintBar.appendChild(txt);
             savedScanNextStep.appendChild(hintBar);
           } else {
@@ -386,9 +391,14 @@
               navigator.clipboard.writeText(res.text).catch(function () {});
             }
             setStage2PanelOpen(true);
+            if (stage2Panel) {
+              setTimeout(function () {
+                stage2Panel.scrollIntoView({ behavior: "smooth", block: "start" });
+              }, 60);
+            }
             var cnt = Number(res.passedCount || 0);
             showToast(
-              "Copied Stage 2 prompt (" + cnt + (cnt === 1 ? " survivor" : " survivors") + ") — paste into Gemini, then paste its JSON reply below!"
+              "Copied Stage 2 prompt (" + cnt + (cnt === 1 ? " company" : " companies") + ") — paste into Gemini, then paste its reply in Step 3!"
             );
           } catch (err) {
             showToast(err.message, "error");
@@ -586,7 +596,8 @@
       function getParentView(viewName) {
         if (viewName === "help-scan") return "scan";
         if (viewName === "help-alerts") return "alerts";
-        if (viewName === "report") return "analyze";
+        if (viewName === "report") return state.reportReturnView || "library";
+        if (viewName === "library") return state.libraryReturnView || "menu";
         if (viewName === "settings") return state.settingsReturnView || "menu";
         return "menu";
       }
@@ -595,12 +606,18 @@
         if (viewName === "settings" && state.view !== "settings") {
           state.settingsReturnView = state.view;
         }
+        if (viewName === "library" && state.view !== "library" && state.view !== "report") {
+          state.libraryReturnView = state.view;
+        }
         state.view = viewName;
         if (viewName !== "report" && document.body.classList.contains("report-fullscreen")) {
           setReportFullscreen(false);
         }
         document.body.classList.toggle("view-is-report", viewName === "report");
         document.body.classList.toggle("view-is-compare", viewName === "compare");
+        if (libraryNavBtn) {
+          libraryNavBtn.classList.toggle("active", viewName === "library");
+        }
         document.querySelectorAll(".view").forEach(function (el) {
           el.classList.toggle("active", el.id === "view-" + viewName);
         });
@@ -610,7 +627,11 @@
         } else if (viewName === "help-alerts") {
           backBtnLabel.textContent = "← Back to live pulse";
         } else if (viewName === "report") {
-          backBtnLabel.textContent = "← Back to deep-dive";
+          backBtnLabel.textContent =
+            state.reportReturnView === "library" ? "← Back to library" : "← Back to deep-dive";
+        } else if (viewName === "library") {
+          backBtnLabel.textContent =
+            state.libraryReturnView === "menu" ? "← Main menu" : "← Back";
         } else if (viewName === "settings") {
           backBtnLabel.textContent = state.settingsReturnView === "menu" ? "← Main menu" : "← Back";
         } else {
@@ -624,10 +645,16 @@
           if (lastStage2ReportCache) renderStage2Report(lastStage2ReportCache);
         } else if (viewName === "analyze") {
           setTimeout(function () {
-            if (!ddQueue || !ddQueue.active) deepDiveTicker.focus();
+            if (!ddQueue || (!ddQueue.active && !ddQueue.completed)) deepDiveTicker.focus();
           }, 50);
+        } else if (viewName === "library") {
+          renderSavedReportsList(savedReportsCache);
         } else if (viewName === "compare") {
-          if (compareResultHost && compareResultHost.style.display === "none") {
+          if (
+            compareResultHost &&
+            compareResultHost.style.display === "none" &&
+            !(cmpPastePanel && cmpPastePanel.classList.contains("open") && compareState.lastPrompt)
+          ) {
             setCollapsibleOpen(cmpStep1Panel, true);
           }
         } else if (viewName === "watchlist") {
@@ -637,6 +664,16 @@
         }
         syncProgressMount();
         syncSavedScanVisibility();
+      }
+
+      if (libraryNavBtn) {
+        libraryNavBtn.addEventListener("click", function () {
+          if (state.view === "library") {
+            navigate(getParentView("library"));
+          } else {
+            navigate("library");
+          }
+        });
       }
 
       settingsNavBtn.addEventListener("click", function () {
@@ -692,8 +729,9 @@
           if (e.key === "1") navigate("scan");
           else if (e.key === "2") navigate("analyze");
           else if (e.key === "3") navigate("compare");
-          else if (e.key === "4") navigate("alerts");
-          else if (e.key === "5") navigate("watchlist");
+          else if (e.key === "4") navigate("library");
+          else if (e.key === "5") navigate("alerts");
+          else if (e.key === "6") navigate("watchlist");
         }
       });
 
@@ -956,7 +994,7 @@
           if (!silentToast) {
             showToast(
               "Batch " + (batchIdx + 1) + " of " + ddQueue.batches.length +
-              " copied (" + tickersToUse.join(", ") + ") — paste into Gemini!"
+              " copied to clipboard — paste into Gemini!"
             );
           }
           return true;
@@ -976,13 +1014,12 @@
           ddQueue.activeIdx = nextIdx;
           ddQueue.manualOpen = false;
           saveDdQueueState();
-          var nextBatch = ddQueue.batches[nextIdx];
           var copiedOk = await copyQueueBatchPrompt(nextIdx, null, true);
           if (copiedOk) {
             showToast(
               (toastPrefix ? toastPrefix + " " : "") +
               "Batch " + (nextIdx + 1) + " of " + ddQueue.batches.length +
-              " (" + nextBatch.tickers.join(", ") + ") copied — paste into Gemini!"
+              " copied — paste into Gemini!"
             );
           }
         } else {
@@ -993,8 +1030,7 @@
           var totals = getQueueTotals();
           renderDeepDiveQueuePanel();
           showToast(
-            "All " + totals.totalBatches + " batches complete — " +
-            totals.savedSymbols.length + " deep-dive reports saved!"
+            "All " + totals.totalBatches + (totals.totalBatches === 1 ? " batch" : " batches") + " complete!"
           );
           if (!state.settings || state.settings.notifications.soundOnScanComplete) {
             playCompletionChime();
@@ -1054,11 +1090,10 @@
             batch.status = "done";
             batch.missingTickers = [];
             saveDdQueueState();
-            var savedLabel = summaries.map(function (s) { return s.symbol; }).join(", ");
             ddQueue.busy = false;
             await advanceOrFinishQueue(
               idx,
-              "Saved Batch " + (idx + 1) + " (" + savedLabel + ")!"
+              "Batch " + (idx + 1) + " saved!"
             );
           } else {
             batch.status = "partial";
@@ -1068,7 +1103,8 @@
             saveDdQueueState();
             renderDeepDiveQueuePanel();
             showToast(
-              "Saved " + summaries.length + " report(s), but still missing: " + missing.join(", "),
+              "Batch " + (idx + 1) + " is missing " + missing.length +
+              (missing.length === 1 ? " stock" : " stocks") + " — copy the follow-up prompt below.",
               "info"
             );
           }
@@ -1117,18 +1153,32 @@
         await copyQueueBatchPrompt(0);
       }
 
+      var analyzeView = document.getElementById("view-analyze");
+
+      function getEligibleIdsFromSavedList(idList) {
+        var byId = {};
+        (savedReportsCache || []).forEach(function (r) {
+          byId[r.id] = r;
+        });
+        return (idList || []).filter(function (id) {
+          return Boolean(byId[id] && byId[id].tenYearClosurePassed === true);
+        });
+      }
+
       function syncDeepDiveStagePanels() {
-        var queueRunning = Boolean(ddQueue && ddQueue.active && !ddQueue.completed);
+        var queueFocus = Boolean(ddQueue && (ddQueue.active || ddQueue.completed));
+        if (analyzeView) {
+          analyzeView.classList.toggle("queue-focus-mode", queueFocus);
+        }
         if (ddStep1Panel) {
-          if (queueRunning) {
+          if (queueFocus) {
             setCollapsibleOpen(ddStep1Panel, false);
-            if (ddStep1Status) ddStep1Status.textContent = "Batch queue active — expand to start a different prompt";
           } else {
             setCollapsibleOpen(ddStep1Panel, true);
             if (ddStep1Status) ddStep1Status.textContent = "1–3 stocks in one prompt, or 4+ in batches of 3";
           }
         }
-        if (queueRunning && ddPastePanel) {
+        if (queueFocus && ddPastePanel) {
           setCollapsibleOpen(ddPastePanel, false);
         }
       }
@@ -1147,63 +1197,170 @@
         ddQueuePanel.innerHTML = "";
 
         var totals = getQueueTotals();
+
+        // Completed State — No progress bar, no company list; guide straight to pasting comparison prompt into AI
+        if (ddQueue.completed) {
+          var eligibleIds = getEligibleIdsFromSavedList(totals.savedIds);
+          var allEligibleCount = getEligibleCompareReports().length;
+
+          var doneHead = el("div", "dd-queue-head");
+          var doneTitleBlock = el("div", "dd-queue-title-block");
+          var doneKicker = el("div", "dd-queue-kicker-row");
+          doneKicker.appendChild(el("span", "phase-chip done", "All batches complete"));
+          doneTitleBlock.appendChild(doneKicker);
+          doneTitleBlock.appendChild(
+            el(
+              "h3",
+              "prog-headline",
+              eligibleIds.length >= 2
+                ? "Next step: Compare " + eligibleIds.length + " eligible stocks in AI"
+                : "All batches complete"
+            )
+          );
+          doneTitleBlock.appendChild(
+            el(
+              "p",
+              "prog-detail",
+              eligibleIds.length >= 2
+                ? "Only stocks that passed the 10-Year Market Closure Test move forward. Copy the comparison prompt below, paste it into Gemini, then paste Gemini's reply to see your final verdict."
+                : eligibleIds.length === 1
+                ? "Only 1 stock from these batches passed the 10-Year Market Closure Test (at least 2 are needed to compare)."
+                : "No stocks from these batches passed the 10-Year Market Closure Test."
+            )
+          );
+
+          var doneHeadActions = el("div", "prog-actions");
+          var dismissBtn = el("button", "btn btn-ghost btn-sm", "Done");
+          dismissBtn.type = "button";
+          dismissBtn.addEventListener("click", function () {
+            clearDdQueue();
+          });
+          doneHeadActions.appendChild(dismissBtn);
+          doneHead.appendChild(doneTitleBlock);
+          doneHead.appendChild(doneHeadActions);
+          ddQueuePanel.appendChild(doneHead);
+
+          var doneBox = el("div", "dd-queue-complete-box");
+
+          if (eligibleIds.length >= 2) {
+            var focusRow = el("div", "dd-complete-focus-row");
+            focusRow.appendChild(el("span", "field-label", "Decision focus"));
+            var focusPills = el("div", "pill-group");
+            [
+              { key: "balanced", label: "Balanced" },
+              { key: "upside", label: "Max 5Y upside" },
+              { key: "safety", label: "Lowest risk" },
+              { key: "portfolio", label: "Split vs. single" }
+            ].forEach(function (opt) {
+              var b = el("button", "pill-opt" + (compareState.focus === opt.key ? " active" : ""), opt.label);
+              b.type = "button";
+              b.addEventListener("click", function () {
+                setCompareFocus(opt.key);
+                renderDeepDiveQueuePanel();
+              });
+              focusPills.appendChild(b);
+            });
+            focusRow.appendChild(focusPills);
+            doneBox.appendChild(focusRow);
+          }
+
+          var doneActRow = el("div", "dd-queue-complete-actions");
+          var btnGroup = el("div", "prog-actions");
+
+          if (eligibleIds.length >= 2) {
+            var cmpPromptBtn = el(
+              "button",
+              "btn btn-primary",
+              "Copy comparison prompt & paste into AI →"
+            );
+            cmpPromptBtn.type = "button";
+            cmpPromptBtn.addEventListener("click", async function () {
+              cmpPromptBtn.disabled = true;
+              cmpPromptBtn.textContent = "Preparing prompt...";
+              var ok = await generateAndCopyComparisonPrompt(eligibleIds, compareState.focus, {
+                fromBatchComplete: true
+              });
+              if (!ok) {
+                cmpPromptBtn.disabled = false;
+                cmpPromptBtn.textContent = "Copy comparison prompt & paste into AI →";
+              }
+            });
+            btnGroup.appendChild(cmpPromptBtn);
+          } else if (allEligibleCount >= 2) {
+            var goCmpBtn = el("button", "btn btn-gold btn-sm", "Compare eligible stocks in library →");
+            goCmpBtn.type = "button";
+            goCmpBtn.addEventListener("click", function () {
+              navigate("compare");
+            });
+            btnGroup.appendChild(goCmpBtn);
+          }
+
+          var viewLibBtn = el("button", "btn btn-ghost btn-sm", "View all reports in Library →");
+          viewLibBtn.type = "button";
+          viewLibBtn.addEventListener("click", function () {
+            navigate("library");
+          });
+          btnGroup.appendChild(viewLibBtn);
+
+          doneActRow.appendChild(btnGroup);
+          doneBox.appendChild(doneActRow);
+          ddQueuePanel.appendChild(doneBox);
+          return;
+        }
+
+        // Active Batch Focused View — No stock details, no next/previous steps, no skip, no paste manually
+        var activeBatch = ddQueue.batches[ddQueue.activeIdx];
+        if (!activeBatch) return;
+        var nextPendingIdx = findNextPendingBatchIndex(ddQueue.activeIdx);
+        var hasMoreAfterThis = nextPendingIdx >= 0;
+        var isCopied = activeBatch.status === "copied" || activeBatch.status === "partial";
+        var isPartial =
+          activeBatch.status === "partial" &&
+          Array.isArray(activeBatch.missingTickers) &&
+          activeBatch.missingTickers.length > 0;
         var pct = Math.min(
           100,
           Math.round((totals.doneBatches / Math.max(1, totals.totalBatches)) * 100)
         );
 
-        // Header
         var head = el("div", "dd-queue-head");
         var titleBlock = el("div", "dd-queue-title-block");
         var kickerRow = el("div", "dd-queue-kicker-row");
         kickerRow.appendChild(
-          el(
-            "span",
-            "phase-chip " + (ddQueue.completed ? "done" : "running"),
-            ddQueue.completed
-              ? "All batches complete"
-              : "Batch " + (ddQueue.activeIdx + 1) + " of " + totals.totalBatches
-          )
-        );
-        kickerRow.appendChild(
-          el(
-            "span",
-            "count-pill mono",
-            totals.savedSymbols.length + " / " + totals.totalStocks + " saved"
-          )
+          el("span", "phase-chip running", "Batch " + (ddQueue.activeIdx + 1) + " of " + totals.totalBatches)
         );
         titleBlock.appendChild(kickerRow);
 
         var titleEl = el(
           "h3",
           "prog-headline",
-          ddQueue.completed
-            ? "Finished all " + totals.totalBatches + " batches of 3!"
-            : "Streamlined batches of 3 — copy-paste cycle"
+          isPartial
+            ? "Batch " + (ddQueue.activeIdx + 1) + " is missing " + activeBatch.missingTickers.length +
+              (activeBatch.missingTickers.length === 1 ? " stock" : " stocks")
+            : isCopied
+            ? "Batch " + (ddQueue.activeIdx + 1) + " prompt is on your clipboard"
+            : "Ready for Batch " + (ddQueue.activeIdx + 1) + " of " + totals.totalBatches
         );
         titleBlock.appendChild(titleEl);
 
         var subEl = el(
           "p",
           "prog-detail",
-          ddQueue.completed
-            ? "All " + totals.savedSymbols.length + " deep-dive reports are saved in your research library below."
-            : "Stonks copies each batch of up to 3 stocks to your clipboard. Paste into Gemini, copy its JSON reply, and click the button below to save & automatically load the next batch."
+          isPartial
+            ? "Copy the follow-up prompt, paste it into Gemini, then paste Gemini's JSON reply below."
+            : isCopied
+            ? "Paste it into Gemini, copy Gemini's full JSON reply, then click the button below."
+            : "Copy this batch's prompt and paste it into Gemini."
         );
         titleBlock.appendChild(subEl);
 
         var headActions = el("div", "prog-actions");
-        var cancelBtn = el(
-          "button",
-          "btn btn-ghost btn-sm",
-          ddQueue.completed ? "Dismiss" : "Exit batch queue"
-        );
+        var cancelBtn = el("button", "btn btn-ghost btn-sm", "Exit");
         cancelBtn.type = "button";
         cancelBtn.disabled = Boolean(ddQueue.busy);
         cancelBtn.addEventListener("click", function () {
-          var wasCompleted = Boolean(ddQueue && ddQueue.completed);
           clearDdQueue();
-          showToast(wasCompleted ? "Closed batch summary" : "Exited batch queue", "info");
+          showToast("Exited batch queue", "info");
         });
         headActions.appendChild(cancelBtn);
 
@@ -1211,332 +1368,110 @@
         head.appendChild(headActions);
         ddQueuePanel.appendChild(head);
 
-        // Progress bar
+        // Simple batch progress bar (batch counts only — no stock info)
         var progWrap = el("div", "loading-wrap");
         var progMeta = el("div", "loading-meta");
         progMeta.appendChild(
-          el(
-            "span",
-            null,
-            ddQueue.completed
-              ? totals.totalBatches + " of " + totals.totalBatches + " batches finished"
-              : "Completed " + totals.doneBatches + " of " + totals.totalBatches + " batches"
-          )
+          el("span", null, "Completed " + totals.doneBatches + " of " + totals.totalBatches +
+            (totals.totalBatches === 1 ? " batch" : " batches"))
         );
         progMeta.appendChild(el("span", "mono", pct + "%"));
         var track = el("div", "loading-track");
-        var fill = el("div", "loading-fill " + (ddQueue.completed ? "done" : "running"));
-        fill.style.width = Math.max(ddQueue.completed ? 100 : 6, pct) + "%";
+        var fill = el("div", "loading-fill running");
+        fill.style.width = Math.max(6, pct) + "%";
         track.appendChild(fill);
         progWrap.appendChild(progMeta);
         progWrap.appendChild(track);
         ddQueuePanel.appendChild(progWrap);
 
-        // Batch Stepper Pills
-        var stepper = el("div", "dd-queue-stepper");
-        ddQueue.batches.forEach(function (b, idx) {
-          var isAct = !ddQueue.completed && idx === ddQueue.activeIdx;
-          var statusCls =
-            b.status === "done"
-              ? " done"
-              : b.status === "skipped"
-              ? " skipped"
-              : b.status === "partial"
-              ? " partial"
-              : "";
-          var pill = el("button", "dd-queue-pill mono" + (isAct ? " active" : "") + statusCls);
-          pill.type = "button";
-          pill.disabled = Boolean(ddQueue.busy);
-          var icon =
-            b.status === "done"
-              ? "✓"
-              : b.status === "skipped"
-              ? "–"
-              : b.status === "partial"
-              ? "!"
-              : isAct
-              ? "●"
-              : "○";
-          pill.textContent = icon + " #" + (idx + 1) + ": " + b.tickers.join(", ");
-          pill.title =
-            b.status === "done"
-              ? "Batch " + (idx + 1) + " saved (" + b.savedSymbols.join(", ") + ")"
-              : "Click to switch to Batch " + (idx + 1) + " and copy its prompt";
-          pill.addEventListener("click", function () {
-            if (ddQueue.completed && b.status === "done") return;
-            ddQueue.active = true;
-            ddQueue.completed = false;
-            copyQueueBatchPrompt(idx);
-          });
-          stepper.appendChild(pill);
-        });
-        ddQueuePanel.appendChild(stepper);
+        // Single focused action card for the current batch only
+        var actionBox = el("div", "dd-queue-focus-box");
+        var actionBtns = el("div", "dd-queue-focus-actions");
 
-        // Completed Celebration State
-        if (ddQueue.completed) {
-          var doneBox = el("div", "dd-queue-complete-box");
-          if (totals.savedSymbols.length > 0) {
-            var tray = el("div", "ticker-chip-tray");
-            totals.savedSymbols.forEach(function (sym) {
-              tray.appendChild(el("span", "ticker-chip mono", "✓ " + sym));
-            });
-            doneBox.appendChild(tray);
-          }
-          var doneActRow = el("div", "dd-queue-complete-actions");
-          doneActRow.appendChild(
-            el(
-              "span",
-              "setting-hint",
-              totals.savedIds.length >= 2
-                ? "Ready to pit all " + totals.savedIds.length + " researched companies head-to-head?"
-                : "Open your saved report in the research library below."
-            )
-          );
-          var btnGroup = el("div", "prog-actions");
-          if (totals.savedIds.length >= 2) {
-            var cmpBtn = el(
-              "button",
-              "btn btn-gold btn-sm",
-              "Compare all " + totals.savedIds.length + " stocks →"
-            );
-            cmpBtn.type = "button";
-            cmpBtn.addEventListener("click", function () {
-              compareState.selectedIds = {};
-              totals.savedIds.forEach(function (id) {
-                compareState.selectedIds[id] = true;
-              });
-              renderComparePicker();
-              setCollapsibleOpen(cmpStep1Panel, true);
-              navigate("compare");
-            });
-            btnGroup.appendChild(cmpBtn);
-          }
-          var finishBtn = el("button", "btn btn-ghost btn-sm", "Done");
-          finishBtn.type = "button";
-          finishBtn.addEventListener("click", function () {
-            clearDdQueue();
-          });
-          btnGroup.appendChild(finishBtn);
-          doneActRow.appendChild(btnGroup);
-          doneBox.appendChild(doneActRow);
-          ddQueuePanel.appendChild(doneBox);
-          return;
-        }
-
-        // Active Batch 3-Step Guided Card
-        var activeBatch = ddQueue.batches[ddQueue.activeIdx];
-        if (!activeBatch) return;
-        var nextPendingIdx = findNextPendingBatchIndex(ddQueue.activeIdx);
-        var hasMoreAfterThis = nextPendingIdx >= 0;
-        var nextBatch = hasMoreAfterThis ? ddQueue.batches[nextPendingIdx] : null;
-        var isCopied = activeBatch.status === "copied" || activeBatch.status === "partial";
-
-        var stepsWrap = el("div", "dd-queue-steps");
-
-        // Step 1: Copy prompt for this batch
-        var step1 = el("div", "dd-queue-step" + (isCopied ? " step-done" : " step-current"));
-        var s1Left = el("div", "dd-queue-step-left");
-        s1Left.appendChild(el("span", "dd-step-num", isCopied ? "✓" : "1"));
-        var s1Copy = el("div", "dd-step-copy");
-        s1Copy.appendChild(
-          el(
-            "div",
-            "dd-step-title",
-            isCopied
-              ? "Prompt copied for Batch " + (ddQueue.activeIdx + 1) + ": " + activeBatch.tickers.join(", ")
-              : "Copy prompt for Batch " + (ddQueue.activeIdx + 1) + ": " + activeBatch.tickers.join(", ")
-          )
-        );
-        s1Copy.appendChild(
-          el(
-            "div",
-            "dd-step-desc",
-            isCopied
-              ? "Already on your clipboard — switch to Gemini and press Ctrl+V."
-              : "Click to put this batch's deep-dive prompt onto your clipboard."
-          )
-        );
-        s1Left.appendChild(s1Copy);
-        var s1Acts = el("div", "dd-queue-step-actions");
-        var recopyBtn = el(
-          "button",
-          "btn " + (isCopied ? "btn-ghost" : "btn-primary") + " btn-sm",
-          isCopied ? "Copy Batch " + (ddQueue.activeIdx + 1) + " again" : "Copy Batch " + (ddQueue.activeIdx + 1) + " prompt"
-        );
-        recopyBtn.type = "button";
-        recopyBtn.disabled = Boolean(ddQueue.busy);
-        recopyBtn.addEventListener("click", function () {
-          copyQueueBatchPrompt(ddQueue.activeIdx);
-        });
-        s1Acts.appendChild(recopyBtn);
-        step1.appendChild(s1Left);
-        step1.appendChild(s1Acts);
-        stepsWrap.appendChild(step1);
-
-        // Step 2: Run in AI
-        var step2 = el("div", "dd-queue-step");
-        var s2Left = el("div", "dd-queue-step-left");
-        s2Left.appendChild(el("span", "dd-step-num", "2"));
-        var s2Copy = el("div", "dd-step-copy");
-        s2Copy.appendChild(el("div", "dd-step-title", "Paste into Gemini & copy its JSON response"));
-        s2Copy.appendChild(
-          el(
-            "div",
-            "dd-step-desc",
-            "Wait for Gemini to finish all " + activeBatch.tickers.length +
-            (activeBatch.tickers.length === 1 ? " company" : " companies") +
-            ", then copy its JSON code block."
-          )
-        );
-        s2Left.appendChild(s2Copy);
-        step2.appendChild(s2Left);
-        stepsWrap.appendChild(step2);
-
-        // Partial Warning Box (if Gemini missed 1+ tickers in this batch)
-        if (activeBatch.status === "partial" && activeBatch.missingTickers && activeBatch.missingTickers.length > 0) {
-          var partBox = el("div", "dd-queue-partial-box");
-          partBox.appendChild(
-            el(
-              "span",
-              null,
-              "Saved " + activeBatch.savedSymbols.join(", ") +
-              " — missing: " + activeBatch.missingTickers.join(", ") + "."
-            )
-          );
-          var partActs = el("div", "dd-queue-step-actions");
+        if (isPartial) {
           var retryMissBtn = el(
             "button",
-            "btn btn-gold btn-sm",
-            "Copy prompt for " + activeBatch.missingTickers.join(", ")
+            "btn btn-primary",
+            "Copy follow-up prompt"
           );
           retryMissBtn.type = "button";
           retryMissBtn.disabled = Boolean(ddQueue.busy);
           retryMissBtn.addEventListener("click", function () {
             copyQueueBatchPrompt(ddQueue.activeIdx, activeBatch.missingTickers);
           });
-          var contBtn = el(
+
+          var pasteRetryBtn = el(
             "button",
-            "btn btn-ghost btn-sm",
-            hasMoreAfterThis ? "Continue to Batch " + (nextPendingIdx + 1) + " →" : "Finish anyway"
+            "btn btn-gold",
+            ddQueue.busy ? "Saving..." : "Paste AI response"
           );
-          contBtn.type = "button";
-          contBtn.disabled = Boolean(ddQueue.busy);
-          contBtn.addEventListener("click", function () {
-            activeBatch.status = "done";
-            activeBatch.missingTickers = [];
-            saveDdQueueState();
-            advanceOrFinishQueue(ddQueue.activeIdx, "Moved on from Batch " + (ddQueue.activeIdx + 1) + ".");
-          });
-          partActs.appendChild(retryMissBtn);
-          partActs.appendChild(contBtn);
-          partBox.appendChild(partActs);
-          stepsWrap.appendChild(partBox);
-        }
-
-        // Step 3: Paste back & auto-load next batch
-        var step3 = el("div", "dd-queue-step" + (isCopied ? " step-current" : ""));
-        var s3Left = el("div", "dd-queue-step-left");
-        s3Left.appendChild(el("span", "dd-step-num", "3"));
-        var s3Copy = el("div", "dd-step-copy");
-        s3Copy.appendChild(
-          el(
-            "div",
-            "dd-step-title",
-            hasMoreAfterThis
-              ? "Paste AI response back → auto-copies Batch " + (nextPendingIdx + 1) + " (" + nextBatch.tickers.join(", ") + ")"
-              : "Paste final AI response back to complete the list"
-          )
-        );
-        s3Copy.appendChild(
-          el(
-            "div",
-            "dd-step-desc",
-            hasMoreAfterThis
-              ? "One click saves these " + activeBatch.tickers.length + " reports AND puts the next batch straight on your clipboard."
-              : "Saves the final batch to your research library so you can compare all stocks."
-          )
-        );
-        s3Left.appendChild(s3Copy);
-
-        var s3Acts = el("div", "dd-queue-step-actions");
-        var pasteNextBtn = el(
-          "button",
-          "btn btn-gold btn-sm",
-          ddQueue.busy
-            ? "Saving..."
-            : hasMoreAfterThis
-            ? "Paste AI response & copy Batch " + (nextPendingIdx + 1) + " →"
-            : "Paste AI response & finish"
-        );
-        pasteNextBtn.type = "button";
-        pasteNextBtn.disabled = Boolean(ddQueue.busy);
-        pasteNextBtn.addEventListener("click", async function () {
-          try {
-            var cb = await apiJson("/api/clipboard");
-            if (!cb.text || !cb.text.trim()) {
-              showToast("Clipboard is empty — copy Gemini's JSON response first", "error");
-              return;
+          pasteRetryBtn.type = "button";
+          pasteRetryBtn.disabled = Boolean(ddQueue.busy);
+          pasteRetryBtn.addEventListener("click", async function () {
+            try {
+              var cb = await apiJson("/api/clipboard");
+              if (!cb.text || !cb.text.trim()) {
+                showToast("Clipboard is empty — copy Gemini's JSON response first", "error");
+                return;
+              }
+              await submitQueueBatchResponse(cb.text);
+            } catch (err) {
+              showToast(err.message, "error");
             }
-            await submitQueueBatchResponse(cb.text);
-          } catch (err) {
-            showToast(err.message, "error");
-          }
-        });
-
-        var manualToggle = el("button", "btn btn-ghost btn-sm", ddQueue.manualOpen ? "Hide paste box" : "Paste manually");
-        manualToggle.type = "button";
-        manualToggle.disabled = Boolean(ddQueue.busy);
-        manualToggle.addEventListener("click", function () {
-          ddQueue.manualOpen = !ddQueue.manualOpen;
-          renderDeepDiveQueuePanel();
-        });
-
-        var skipBtn = el("button", "btn btn-ghost btn-sm", "Skip batch");
-        skipBtn.type = "button";
-        skipBtn.disabled = Boolean(ddQueue.busy);
-        skipBtn.addEventListener("click", function () {
-          activeBatch.status = "skipped";
-          saveDdQueueState();
-          advanceOrFinishQueue(ddQueue.activeIdx, "Skipped Batch " + (ddQueue.activeIdx + 1) + ".");
-        });
-
-        s3Acts.appendChild(pasteNextBtn);
-        s3Acts.appendChild(manualToggle);
-        s3Acts.appendChild(skipBtn);
-        step3.appendChild(s3Left);
-        step3.appendChild(s3Acts);
-        stepsWrap.appendChild(step3);
-
-        // Optional inline manual paste area inside queue card
-        if (ddQueue.manualOpen) {
-          var manualBox = el("div", "paste-area open");
-          var ta = document.createElement("textarea");
-          ta.className = "json-input";
-          ta.placeholder = "Paste Gemini's JSON response for Batch " + (ddQueue.activeIdx + 1) + " (" + activeBatch.tickers.join(", ") + ") here...";
-          var rowEnd = document.createElement("div");
-          rowEnd.style.display = "flex";
-          rowEnd.style.justifyContent = "flex-end";
-          rowEnd.style.gap = "8px";
-          var submitManual = el(
-            "button",
-            "btn btn-primary btn-sm",
-            hasMoreAfterThis
-              ? "Save & copy Batch " + (nextPendingIdx + 1) + " →"
-              : "Save & finish"
-          );
-          submitManual.type = "button";
-          submitManual.disabled = Boolean(ddQueue.busy);
-          submitManual.addEventListener("click", function () {
-            submitQueueBatchResponse(ta.value);
           });
-          rowEnd.appendChild(submitManual);
-          manualBox.appendChild(ta);
-          manualBox.appendChild(rowEnd);
-          stepsWrap.appendChild(manualBox);
-          setTimeout(function () { ta.focus(); }, 30);
+
+          actionBtns.appendChild(pasteRetryBtn);
+          actionBtns.appendChild(retryMissBtn);
+        } else if (isCopied) {
+          var pasteNextBtn = el(
+            "button",
+            "btn btn-gold",
+            ddQueue.busy
+              ? "Saving..."
+              : hasMoreAfterThis
+              ? "Paste AI response & copy next batch →"
+              : "Paste AI response & finish"
+          );
+          pasteNextBtn.type = "button";
+          pasteNextBtn.disabled = Boolean(ddQueue.busy);
+          pasteNextBtn.addEventListener("click", async function () {
+            try {
+              var cb = await apiJson("/api/clipboard");
+              if (!cb.text || !cb.text.trim()) {
+                showToast("Clipboard is empty — copy Gemini's JSON response first", "error");
+                return;
+              }
+              await submitQueueBatchResponse(cb.text);
+            } catch (err) {
+              showToast(err.message, "error");
+            }
+          });
+
+          var recopyBtn = el("button", "btn btn-ghost btn-sm", "Copy prompt again");
+          recopyBtn.type = "button";
+          recopyBtn.disabled = Boolean(ddQueue.busy);
+          recopyBtn.addEventListener("click", function () {
+            copyQueueBatchPrompt(ddQueue.activeIdx);
+          });
+
+          actionBtns.appendChild(pasteNextBtn);
+          actionBtns.appendChild(recopyBtn);
+        } else {
+          var copyNowBtn = el(
+            "button",
+            "btn btn-primary",
+            "Copy Batch " + (ddQueue.activeIdx + 1) + " prompt"
+          );
+          copyNowBtn.type = "button";
+          copyNowBtn.disabled = Boolean(ddQueue.busy);
+          copyNowBtn.addEventListener("click", function () {
+            copyQueueBatchPrompt(ddQueue.activeIdx);
+          });
+          actionBtns.appendChild(copyNowBtn);
         }
 
-        ddQueuePanel.appendChild(stepsWrap);
+        actionBox.appendChild(actionBtns);
+        ddQueuePanel.appendChild(actionBox);
       }
 
       function restoreDdQueueState() {
@@ -1716,38 +1651,12 @@
           return;
         }
         ddBatchSavedBar.classList.remove("visible");
-        if (cleanList.length > DD_BATCH_SIZE) {
-          ddBatchTickers = cleanList.slice();
-          deepDiveTicker.value = "";
-          renderDeepDiveBatchTray();
-          syncQuickAddHint();
-          syncAnalyzeHandoff();
-          startDeepDiveBatchQueue(cleanList);
-          return;
-        }
-        if (ddQueue && ddQueue.completed) {
-          clearDdQueue();
-        }
-        if (cleanList.length === 1) {
-          ddBatchTickers = [];
-          deepDiveTicker.value = cleanList[0];
-          qaSymbol.value = cleanList[0];
-        } else {
-          ddBatchTickers = cleanList.slice();
-          deepDiveTicker.value = "";
-        }
+        ddBatchTickers = cleanList.slice();
+        deepDiveTicker.value = "";
         renderDeepDiveBatchTray();
         syncQuickAddHint();
         syncAnalyzeHandoff();
-        navigate("analyze");
-        if (autoRun) {
-          startTask({
-            action: "deep_dive",
-            tickers: cleanList,
-            ticker: cleanList[0],
-            saveFile: false
-          });
-        }
+        startDeepDiveBatchQueue(cleanList);
       }
 
       function openTargetFor(symbol) {
@@ -1807,23 +1716,6 @@
           b.classList.toggle("active", on);
           b.setAttribute("aria-pressed", on ? "true" : "false");
         });
-        if (regionSummaryHint) {
-          if (allChecked) {
-            regionSummaryHint.textContent = "All 5 regions (full World ETF)";
-            regionSummaryHint.style.color = "";
-          } else if (selected.length === 0) {
-            regionSummaryHint.textContent = "Select at least one region to scan";
-            regionSummaryHint.style.color = "var(--gold-ink)";
-          } else {
-            var skipped = ALL_REGION_SLICES.filter(function (k) {
-              return !state.selectedRegions[k];
-            }).map(function (k) { return REGION_DISPLAY_NAMES[k] || k; });
-            var picked = selected.map(function (k) { return REGION_DISPLAY_NAMES[k] || k; });
-            regionSummaryHint.textContent =
-              picked.join(" + ") + " (skipping " + skipped.join(", ") + ")";
-            regionSummaryHint.style.color = "";
-          }
-        }
         if (runScanBtn) {
           runScanBtn.disabled = state.running || selected.length === 0;
         }
@@ -1848,17 +1740,6 @@
       });
       syncRegionUI();
 
-      if (outputModeGroup) {
-        outputModeGroup.addEventListener("click", function (e) {
-          var btn = e.target.closest("button[data-mode]");
-          if (!btn) return;
-          state.mode = btn.getAttribute("data-mode");
-          outputModeGroup.querySelectorAll(".pill-opt").forEach(function (b) {
-            b.classList.toggle("active", b === btn);
-          });
-        });
-      }
-
       if (bypassCacheToggle) {
         bypassCacheToggle.addEventListener("change", function () {
           if (bypassCacheLabel) {
@@ -1874,17 +1755,17 @@
 
       function syncProgressMount() {
         var p = state.lastProgress;
-        if (!p || p.phase === "idle" || !p.action) {
+        if (!p || p.phase === "idle" || !p.action || p.action === "screen") {
           progressPanel.classList.remove("visible");
           if (progressPanel.parentNode !== sharedProgressStorage) {
             sharedProgressStorage.appendChild(progressPanel);
           }
+          syncSavedScanVisibility();
           return;
         }
 
         var targetHost = null;
-        if (p.action === "screen") targetHost = scanProgressHost;
-        else if (p.action === "deep_dive") targetHost = analyzeProgressHost;
+        if (p.action === "deep_dive") targetHost = analyzeProgressHost;
         else if (p.action === "alerts") targetHost = alertsProgressHost;
 
         if (targetHost && progressPanel.parentNode !== targetHost) {
@@ -2005,37 +1886,37 @@
         var right = document.createElement("div");
         right.className = "batch-toolbar-right";
 
-        if (selectedList.length === 0 && baseSymbols.length > DD_BATCH_SIZE) {
+        if (selectedList.length === 0 && baseSymbols.length > 0) {
           var allBatchCount = Math.ceil(baseSymbols.length / DD_BATCH_SIZE);
           var runAllBatchesBtn = document.createElement("button");
           runAllBatchesBtn.type = "button";
-          runAllBatchesBtn.className = "btn btn-gold btn-sm";
+          runAllBatchesBtn.className = "btn btn-primary btn-sm";
           runAllBatchesBtn.disabled = state.running;
           runAllBatchesBtn.textContent =
-            "All " + baseSymbols.length + " in " + allBatchCount + " batches of 3 →";
+            allBatchCount > 1
+              ? "Deep-dive all " + baseSymbols.length + " (" + allBatchCount + " batches) →"
+              : "Deep-dive all " + baseSymbols.length + " →";
           runAllBatchesBtn.addEventListener("click", function () {
             openAnalyzeBatch(baseSymbols, true);
           });
           right.appendChild(runAllBatchesBtn);
         }
 
-        var runBatchBtn = document.createElement("button");
-        runBatchBtn.type = "button";
-        runBatchBtn.className = "btn btn-primary btn-sm";
-        runBatchBtn.disabled = selectedList.length === 0 || state.running;
-        if (selectedList.length > DD_BATCH_SIZE) {
+        if (selectedList.length > 0) {
+          var runBatchBtn = document.createElement("button");
+          runBatchBtn.type = "button";
+          runBatchBtn.className = "btn btn-primary btn-sm";
+          runBatchBtn.disabled = state.running;
           var selBatches = Math.ceil(selectedList.length / DD_BATCH_SIZE);
           runBatchBtn.textContent =
-            "Deep-dive in " + selBatches + " batches of 3 (" + selectedList.length + ") →";
-        } else if (selectedList.length > 0) {
-          runBatchBtn.textContent = "Deep-dive selected (" + selectedList.length + ") →";
-        } else {
-          runBatchBtn.textContent = "Select companies to deep-dive";
+            selBatches > 1
+              ? "Deep-dive selected (" + selectedList.length + " · " + selBatches + " batches) →"
+              : "Deep-dive selected (" + selectedList.length + ") →";
+          runBatchBtn.addEventListener("click", function () {
+            openAnalyzeBatch(selectedList, true);
+          });
+          right.appendChild(runBatchBtn);
         }
-        runBatchBtn.addEventListener("click", function () {
-          openAnalyzeBatch(selectedList, true);
-        });
-        right.appendChild(runBatchBtn);
 
         top.appendChild(left);
         top.appendChild(right);
@@ -2135,6 +2016,88 @@
         return card;
       }
 
+      function formatEtaDuration(ms) {
+        var totalSec = Math.max(1, Math.round(ms / 1000));
+        if (totalSec < 60) return "~" + totalSec + "s";
+        var hrs = Math.floor(totalSec / 3600);
+        var mins = Math.floor((totalSec % 3600) / 60);
+        var secs = totalSec % 60;
+        if (hrs > 0) return "~" + hrs + "h " + mins + "m";
+        if (mins >= 10) return "~" + mins + "m";
+        return "~" + mins + "m " + String(secs).padStart(2, "0") + "s";
+      }
+
+      function computeScanEtaLabel(p) {
+        if (!p || p.action !== "screen") return "";
+        if (p.phase === "cancelled") return "Scan stopped — progress saved";
+        if (p.phase === "error") return p.detail || "Scan failed";
+        if (p.phase !== "running") return "";
+        if (p.headline && /^Cooling down/i.test(p.headline)) {
+          return p.headline;
+        }
+        var cur = Number(p.scanCurrent || 0);
+        var tot = Number(p.scanTotal || 0);
+        var base = Number(p.scanStartCurrent || 0);
+        var doneThisRun = Math.max(0, cur - base);
+        var elapsed = p.startedAt ? Date.now() - p.startedAt : 0;
+        if (tot <= 0 || doneThisRun < 5 || elapsed < 2000) {
+          return "Estimated time remaining: calculating...";
+        }
+        var remaining = Math.max(0, tot - cur);
+        if (remaining === 0) return "Estimated time remaining: finishing...";
+        var msPerStock = elapsed / doneThisRun;
+        return "Estimated time remaining: " + formatEtaDuration(remaining * msPerStock);
+      }
+
+      function renderInlineScanProgress(p) {
+        if (!scanInlineProgress) return;
+        var show = Boolean(
+          p &&
+          p.action === "screen" &&
+          (p.phase === "running" || p.phase === "cancelled" || p.phase === "error")
+        );
+        scanInlineProgress.classList.toggle("visible", show);
+        scanInlineProgress.classList.toggle("phase-error", Boolean(p && p.phase === "error"));
+        if (!show) return;
+
+        if (scanEtaText) scanEtaText.textContent = computeScanEtaLabel(p);
+        var cur = Number(p.scanCurrent || 0);
+        var tot = Number(p.scanTotal || 0);
+        if (scanCountText) {
+          scanCountText.textContent = tot > 0 ? cur + " / " + tot : "";
+        }
+        var isIndet = p.phase === "running" && p.percent === null;
+        var nextFillCls = "loading-fill " + p.phase + (isIndet ? " indeterminate" : "");
+        if (scanInlineFill && scanInlineFill.className !== nextFillCls) {
+          scanInlineFill.className = nextFillCls;
+        }
+        if (isIndet) {
+          if (scanInlineFill) scanInlineFill.style.width = "34%";
+          if (scanInlinePct) scanInlinePct.textContent = "";
+          if (scanInlineBar) scanInlineBar.removeAttribute("aria-valuenow");
+        } else {
+          var pct = typeof p.percent === "number" ? Math.max(0, Math.min(100, p.percent)) : 0;
+          if (scanInlineFill) scanInlineFill.style.width = pct + "%";
+          if (scanInlinePct) scanInlinePct.textContent = pct + "%";
+          if (scanInlineBar) scanInlineBar.setAttribute("aria-valuenow", String(pct));
+        }
+        if (scanInlineStopBtn) {
+          scanInlineStopBtn.style.display = p.phase === "running" ? "inline-flex" : "none";
+          scanInlineStopBtn.disabled = p.phase !== "running";
+        }
+      }
+
+      if (scanInlineStopBtn) {
+        scanInlineStopBtn.addEventListener("click", async function () {
+          scanInlineStopBtn.disabled = true;
+          try {
+            await apiJson("/api/cancel", { method: "POST" });
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      }
+
       function renderProgress(p) {
         var wasRunning = state.lastPhase === "running";
         state.lastPhase = p.phase;
@@ -2194,13 +2157,17 @@
         progHeadline.textContent = p.headline || "";
         progDetail.textContent = p.detail || "";
 
-        // Elapsed timer
+        // Elapsed timer (and live scan ETA refresh)
+        renderInlineScanProgress(p);
         if (state.running && p.startedAt) {
           state.runningStartedAt = p.startedAt;
           progTimer.textContent = formatElapsed(Date.now() - state.runningStartedAt);
           if (!state.timerInterval) {
             state.timerInterval = setInterval(function () {
               progTimer.textContent = formatElapsed(Date.now() - state.runningStartedAt);
+              if (state.lastProgress && state.lastProgress.action === "screen" && scanEtaText) {
+                scanEtaText.textContent = computeScanEtaLabel(state.lastProgress);
+              }
             }, 500);
           }
         } else {
@@ -2338,7 +2305,14 @@
         if (wasRunning && p.phase === "done") {
           showToast(p.headline);
           if (p.action === "screen") {
-            loadLastScanResults();
+            loadLastScanResults().then(function () {
+              if (savedScanResultsPanel && lastScanResultsData) {
+                setCollapsibleOpen(savedScanResultsPanel, true);
+                setTimeout(function () {
+                  savedScanResultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 60);
+              }
+            });
             loadLastScanSkipped();
             loadSettings();
             if (!state.settings || state.settings.notifications.soundOnScanComplete) {
@@ -2513,6 +2487,11 @@
           }
           if (state.lastProgress && state.lastProgress.action === "screen") {
             setStage2PanelOpen(true);
+            if (stage2Panel) {
+              setTimeout(function () {
+                stage2Panel.scrollIntoView({ behavior: "smooth", block: "start" });
+              }, 60);
+            }
           }
           var cleanLabel = String(res.label || "results").replace(/^Copy\s+/i, "");
           showToast("Copied " + cleanLabel + " to clipboard!");
@@ -4254,14 +4233,22 @@
       var ddPasteBox = document.getElementById("ddPasteBox");
       var ddTextarea = document.getElementById("ddTextarea");
       var ddRenderBtn = document.getElementById("ddRenderBtn");
-      var savedReportsPanel = document.getElementById("savedReportsPanel");
       var savedReportsList = document.getElementById("savedReportsList");
+      var savedReportsEmpty = document.getElementById("savedReportsEmpty");
+      var libraryFilterGroup = document.getElementById("libraryFilterGroup");
+      var librarySearchInput = document.getElementById("librarySearchInput");
+      var libraryRefreshBar = document.getElementById("libraryRefreshBar");
+      var libraryRefreshText = document.getElementById("libraryRefreshText");
+      var libraryPasteRefreshBtn = document.getElementById("libraryPasteRefreshBtn");
+      var libraryRecopyRefreshBtn = document.getElementById("libraryRecopyRefreshBtn");
+      var libraryDismissRefreshBtn = document.getElementById("libraryDismissRefreshBtn");
       var rvSymbol = document.getElementById("rvSymbol");
       var rvCompany = document.getElementById("rvCompany");
       var rvDate = document.getElementById("rvDate");
       var rvZoomOut = document.getElementById("rvZoomOut");
       var rvZoomReset = document.getElementById("rvZoomReset");
       var rvZoomIn = document.getElementById("rvZoomIn");
+      var rvRerunBtn = document.getElementById("rvRerunBtn");
       var rvSetTargetBtn = document.getElementById("rvSetTargetBtn");
       var rvPrintBtn = document.getElementById("rvPrintBtn");
       var rvFullscreenBtn = document.getElementById("rvFullscreenBtn");
@@ -4437,6 +4424,17 @@
       rvPrintBtn.addEventListener("click", printActiveReport);
       fsPrintBtn.addEventListener("click", printActiveReport);
 
+      if (rvRerunBtn) {
+        rvRerunBtn.addEventListener("click", function () {
+          if (!activeReportSummary || !activeReportSummary.symbol) return;
+          rerunCompanyInAi(
+            activeReportSummary.symbol,
+            activeReportSummary.company,
+            activeReportSummary.asOfDate
+          );
+        });
+      }
+
       rvSetTargetBtn.addEventListener("click", function () {
         if (!activeReportSummary || !activeReportSummary.symbol) return;
         qaSymbol.value = String(activeReportSummary.symbol).toUpperCase();
@@ -4469,10 +4467,17 @@
       function openReportViewer(summary) {
         activeReportSummary = summary || null;
         if (!summary || !summary.id) return;
+        if (state.view !== "report") {
+          state.reportReturnView = state.view === "library" ? "library" : "analyze";
+        }
 
         rvSymbol.textContent = summary.symbol || "";
         rvCompany.textContent = summary.company && summary.company !== summary.symbol ? summary.company : "";
         rvDate.textContent = formatHumanDate(summary.asOfDate);
+
+        if (rvRerunBtn) {
+          rvRerunBtn.style.display = summary.symbol ? "inline-flex" : "none";
+        }
 
         var targetNum = Number(summary.targetPrice);
         if (summary.symbol) {
@@ -4492,38 +4497,201 @@
       var savedReportsCache = [];
       var libraryCompareBtn = document.getElementById("libraryCompareBtn");
       var menuCompareBadge = document.getElementById("menuCompareBadge");
+      var libraryFilter = "all";
+      var librarySearch = "";
+      var libraryRefreshState = null;
+
+      function getEligibleCompareReports() {
+        return savedReportsCache.filter(function (item) {
+          return item.tenYearClosurePassed === true;
+        });
+      }
+
+      function hideLibraryRefreshBar() {
+        libraryRefreshState = null;
+        if (libraryRefreshBar) libraryRefreshBar.classList.remove("visible");
+      }
+
+      async function rerunCompanyInAi(symbol, company, previousAsOfDate) {
+        var cleanSym = String(symbol || "").trim().toUpperCase();
+        if (!cleanSym) return;
+        try {
+          var res = await apiJson("/api/deep-dive/prompt", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tickers: [cleanSym],
+              refresh: true,
+              previousAsOfDate: previousAsOfDate || ""
+            })
+          });
+          var promptTxt = res.prompt || "";
+          if (promptTxt && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(promptTxt).catch(function () {});
+          }
+          libraryRefreshState = {
+            symbol: cleanSym,
+            company: company || cleanSym,
+            prompt: promptTxt
+          };
+          if (libraryRefreshText) {
+            libraryRefreshText.textContent =
+              "Fresh AI prompt copied for " + cleanSym +
+              (company && company !== cleanSym ? " (" + company + ")" : "") +
+              " — paste into Gemini, copy its JSON reply, then click below to update your report.";
+          }
+          if (libraryRefreshBar) libraryRefreshBar.classList.add("visible");
+          if (state.view !== "library") {
+            navigate("library");
+          }
+          showToast("Copied fresh re-run prompt for " + cleanSym + " — paste into Gemini!");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      if (libraryFilterGroup) {
+        libraryFilterGroup.addEventListener("click", function (e) {
+          var btn = e.target.closest("button[data-lib-filter]");
+          if (!btn) return;
+          libraryFilter = btn.getAttribute("data-lib-filter") || "all";
+          libraryFilterGroup.querySelectorAll(".pill-opt").forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+          });
+          renderSavedReportsList(savedReportsCache);
+        });
+      }
+
+      if (librarySearchInput) {
+        librarySearchInput.addEventListener("input", function () {
+          librarySearch = String(librarySearchInput.value || "").trim().toLowerCase();
+          renderSavedReportsList(savedReportsCache);
+        });
+      }
+
+      if (libraryRecopyRefreshBtn) {
+        libraryRecopyRefreshBtn.addEventListener("click", function () {
+          if (!libraryRefreshState || !libraryRefreshState.prompt) return;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(libraryRefreshState.prompt).catch(function () {});
+          }
+          showToast("Copied fresh prompt for " + libraryRefreshState.symbol + "!");
+        });
+      }
+
+      if (libraryDismissRefreshBtn) {
+        libraryDismissRefreshBtn.addEventListener("click", hideLibraryRefreshBar);
+      }
+
+      if (libraryPasteRefreshBtn) {
+        libraryPasteRefreshBtn.addEventListener("click", async function () {
+          try {
+            var cb = await apiJson("/api/clipboard");
+            if (!cb.text || !cb.text.trim()) {
+              showToast("Clipboard is empty — copy Gemini's JSON response first", "error");
+              return;
+            }
+            var res = await apiJson("/api/reports", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ rawText: cb.text })
+            });
+            renderSavedReportsList(res.reports || []);
+            hideLibraryRefreshBar();
+            if (res.summary) {
+              openReportViewer(res.summary);
+              showToast("Updated & opened fresh report for " + res.summary.symbol + "!");
+            } else {
+              showToast("Saved updated report to Research library!");
+            }
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      }
 
       function renderSavedReportsList(list) {
         savedReportsCache = Array.isArray(list) ? list : [];
+        var eligibleCount = getEligibleCompareReports().length;
+        var failedCount = savedReportsCache.filter(function (item) {
+          return item.tenYearClosurePassed === false;
+        }).length;
+
+        if (libraryNavCount) {
+          libraryNavCount.textContent = String(savedReportsCache.length);
+        }
+        if (menuLibraryBadge) {
+          menuLibraryBadge.textContent =
+            savedReportsCache.length + (savedReportsCache.length === 1 ? " report" : " reports");
+        }
         if (libraryCompareBtn) {
-          libraryCompareBtn.style.display = savedReportsCache.length >= 2 ? "inline-flex" : "none";
+          libraryCompareBtn.style.display = eligibleCount >= 2 ? "inline-flex" : "none";
+          libraryCompareBtn.textContent = "Compare " + eligibleCount + " eligible stocks →";
         }
         if (menuCompareBadge) {
           menuCompareBadge.textContent =
-            savedReportsCache.length >= 2
-              ? savedReportsCache.length + " reports"
+            eligibleCount >= 2
+              ? eligibleCount + " eligible"
               : "Decide";
         }
         renderComparePicker();
+        if (ddQueue && ddQueue.completed) {
+          renderDeepDiveQueuePanel();
+        }
 
         if (savedReportsCountPill) {
           savedReportsCountPill.textContent =
             savedReportsCache.length + (savedReportsCache.length === 1 ? " report" : " reports");
         }
 
-        savedReportsList.innerHTML = "";
-        if (savedReportsCache.length === 0) {
-          savedReportsPanel.style.display = "none";
-          return;
+        if (libraryFilterGroup) {
+          var btnAll = libraryFilterGroup.querySelector('[data-lib-filter="all"]');
+          var btnPass = libraryFilterGroup.querySelector('[data-lib-filter="passed10y"]');
+          var btnFail = libraryFilterGroup.querySelector('[data-lib-filter="failed10y"]');
+          if (btnAll) btnAll.textContent = "All (" + savedReportsCache.length + ")";
+          if (btnPass) btnPass.textContent = "Passed 10Y (" + eligibleCount + ")";
+          if (btnFail) btnFail.textContent = "Failed 10Y (" + failedCount + ")";
         }
-        savedReportsPanel.style.display = "flex";
-        savedReportsCache.forEach(function (item) {
+
+        if (!savedReportsList) return;
+        savedReportsList.innerHTML = "";
+
+        var filtered = savedReportsCache.filter(function (item) {
+          if (libraryFilter === "passed10y" && item.tenYearClosurePassed !== true) return false;
+          if (libraryFilter === "failed10y" && item.tenYearClosurePassed !== false) return false;
+          if (librarySearch) {
+            var hay = (String(item.symbol || "") + " " + String(item.company || "")).toLowerCase();
+            if (hay.indexOf(librarySearch) === -1) return false;
+          }
+          return true;
+        });
+
+        if (savedReportsEmpty) {
+          if (filtered.length === 0) {
+            savedReportsEmpty.style.display = "block";
+            savedReportsEmpty.textContent =
+              savedReportsCache.length === 0
+                ? "No saved deep-dive reports yet. Run a market scan or deep-dive a stock to build your library."
+                : "No saved reports match the current filter.";
+          } else {
+            savedReportsEmpty.style.display = "none";
+          }
+        }
+
+        filtered.forEach(function (item) {
           var card = el("div", "lib-card");
           var top = el("div", "lib-top");
+          var topLeft = el("div", "lib-top-left");
           var sym = el("strong", "mono", item.symbol);
           sym.style.fontSize = "15px";
+          topLeft.appendChild(sym);
+          if (item.tenYearClosurePassed === true) {
+            topLeft.appendChild(el("span", "gate10-badge pass", "✓ 10Y Pass"));
+          } else if (item.tenYearClosurePassed === false) {
+            topLeft.appendChild(el("span", "gate10-badge fail", "✕ 10Y Fail"));
+          }
           var vp = el("span", "verdict-pill " + (item.polarity || "watch"), item.verdict || "Review");
-          top.appendChild(sym);
+          top.appendChild(topLeft);
           top.appendChild(vp);
           card.appendChild(top);
 
@@ -4531,8 +4699,14 @@
           card.appendChild(comp);
 
           var dateLabel = formatHumanDate(item.asOfDate);
-          var metaTxt = dateLabel + (item.targetPrice ? (dateLabel ? " · " : "") + "Target " + item.targetPrice + (item.currency ? " " + item.currency : "") : "");
-          card.appendChild(el("div", "setting-hint", metaTxt));
+          var ageInfo = getDataAgeInfo(item.asOfDate || item.savedAt || "");
+          var metaTxt =
+            dateLabel +
+            (item.targetPrice ? (dateLabel ? " · " : "") + "Target " + item.targetPrice + (item.currency ? " " + item.currency : "") : "") +
+            (ageInfo.tier === "stale" && ageInfo.relative ? " · " + ageInfo.relative : "");
+          var metaEl = el("div", "setting-hint", metaTxt);
+          if (ageInfo.tier === "stale") metaEl.style.color = "var(--gold-ink)";
+          card.appendChild(metaEl);
 
           var acts = el("div", "lib-actions");
           if (state.deletingReportId === item.id) {
@@ -4563,6 +4737,13 @@
               openReportViewer(item);
             });
 
+            var rerunBtn = el("button", "btn btn-ghost btn-sm", "↻ Re-run AI");
+            rerunBtn.type = "button";
+            rerunBtn.title = "Copy a fresh AI deep-dive prompt to update " + item.symbol + " with recent data";
+            rerunBtn.addEventListener("click", function () {
+              rerunCompanyInAi(item.symbol, item.company, item.asOfDate);
+            });
+
             var delBtn = el("button", "btn btn-danger btn-sm", "Delete");
             delBtn.type = "button";
             delBtn.addEventListener("click", function () {
@@ -4571,6 +4752,7 @@
             });
 
             acts.appendChild(openBtn);
+            acts.appendChild(rerunBtn);
             acts.appendChild(delBtn);
           }
           card.appendChild(acts);
@@ -4603,16 +4785,22 @@
           ddTextarea.value = "";
           var summaries = Array.isArray(res.summaries) ? res.summaries : (res.summary ? [res.summary] : []);
           if (summaries.length > 1) {
-            lastBatchSavedIds = summaries.map(function (s) { return s.id; });
+            var eligibleSaved = summaries.filter(function (s) {
+              return s.tenYearClosurePassed === true;
+            });
+            lastBatchSavedIds = eligibleSaved.map(function (s) { return s.id; });
             var syms = summaries.map(function (s) { return s.symbol; }).join(", ");
             ddBatchSavedText.textContent =
-              "Saved " + summaries.length + " deep-dive reports (" + syms + ") to your research library below.";
-            ddBatchCompareBtn.textContent = "Compare these " + summaries.length + " stocks →";
+              "Saved " + summaries.length + " deep-dive reports (" + syms + ") to your Research library.";
+            if (eligibleSaved.length >= 2) {
+              ddBatchCompareBtn.style.display = "inline-flex";
+              ddBatchCompareBtn.textContent = "Compare " + eligibleSaved.length + " eligible stocks →";
+            } else {
+              ddBatchCompareBtn.style.display = "none";
+            }
             ddBatchSavedBar.classList.add("visible");
             setCollapsibleOpen(ddPastePanel, false);
-            setCollapsibleOpen(savedReportsPanel, true);
-            showToast("Saved " + summaries.length + " deep-dive reports (" + syms + ")!");
-            savedReportsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+            showToast("Saved " + summaries.length + " deep-dive reports to Research library!");
           } else {
             ddBatchSavedBar.classList.remove("visible");
             setCollapsibleOpen(ddPastePanel, false);
@@ -4651,18 +4839,19 @@
       // --- Compare Stocks (Head-to-Head Finalists) ---
       var comparePickerGrid = document.getElementById("comparePickerGrid");
       var compareSelectionHint = document.getElementById("compareSelectionHint");
+      var compareEligibilityNote = document.getElementById("compareEligibilityNote");
       var compareEmptyHint = document.getElementById("compareEmptyHint");
       var compareEmptyText = document.getElementById("compareEmptyText");
       var compareSelectAllBtn = document.getElementById("compareSelectAllBtn");
       var compareClearSelBtn = document.getElementById("compareClearSelBtn");
       var compareFocusGroup = document.getElementById("compareFocusGroup");
-      var generateAlertsPromptBtn = document.getElementById("generateAlertsPromptBtn");
       var generateCompareBtn = document.getElementById("generateCompareBtn");
       var compareCopiedBar = document.getElementById("compareCopiedBar");
       var compareCopiedText = document.getElementById("compareCopiedText");
-      var compareOpenImportBtn = document.getElementById("compareOpenImportBtn");
       var compareRecopyBtn = document.getElementById("compareRecopyBtn");
       var cmpClipboardBtn = document.getElementById("cmpClipboardBtn");
+      var cmpRecopyStep2Btn = document.getElementById("cmpRecopyStep2Btn");
+      var cmpPasteHint = document.getElementById("cmpPasteHint");
       var cmpManualToggleBtn = document.getElementById("cmpManualToggleBtn");
       var cmpPasteBox = document.getElementById("cmpPasteBox");
       var cmpTextarea = document.getElementById("cmpTextarea");
@@ -4674,42 +4863,44 @@
       var compareState = {
         selectedIds: {},
         focus: "balanced",
-        lastPrompt: "",
-        lastPromptKind: "compare"
+        lastPrompt: ""
       };
 
+      function setCompareFocus(nextFocus) {
+        compareState.focus = nextFocus || "balanced";
+        if (compareFocusGroup) {
+          compareFocusGroup.querySelectorAll(".pill-opt").forEach(function (b) {
+            b.classList.toggle("active", b.getAttribute("data-focus") === compareState.focus);
+          });
+        }
+      }
+
       function getSelectedCompareIds() {
-        return savedReportsCache
+        return getEligibleCompareReports()
           .filter(function (item) { return Boolean(compareState.selectedIds[item.id]); })
           .map(function (item) { return item.id; });
       }
 
       function syncCompareButtonState() {
+        var eligible = getEligibleCompareReports();
         var ids = getSelectedCompareIds();
         var count = ids.length;
         generateCompareBtn.disabled = count < 2;
-        if (generateAlertsPromptBtn) {
-          generateAlertsPromptBtn.disabled = count < 1;
-          generateAlertsPromptBtn.textContent =
-            count >= 1
-              ? "Copy alerts file prompt (" + count + ")"
-              : "Copy alerts file prompt";
-        }
         if (count >= 2) {
-          generateCompareBtn.textContent = "Compare " + count + " stocks & copy prompt";
-          compareSelectionHint.textContent = count + " finalists selected — ready to compare or create an alerts file prompt";
+          generateCompareBtn.textContent = "Copy comparison prompt (" + count + " stocks)";
+          compareSelectionHint.textContent = count + " eligible finalists selected — ready to paste into AI";
         } else if (count === 1) {
-          generateCompareBtn.textContent = "Generate & copy comparison prompt";
-          compareSelectionHint.textContent = "1 selected — pick 1 more to compare, or copy an alerts file prompt now";
-        } else if (savedReportsCache.length >= 2) {
-          generateCompareBtn.textContent = "Generate & copy comparison prompt";
-          compareSelectionHint.textContent = "Pick at least 2 reports to compare, or 1+ to create an alerts file prompt";
-        } else if (savedReportsCache.length === 1) {
-          generateCompareBtn.textContent = "Generate & copy comparison prompt";
-          compareSelectionHint.textContent = "1 report saved — select it to create an alerts file prompt, or save 1 more to compare";
+          generateCompareBtn.textContent = "Copy comparison prompt for AI";
+          compareSelectionHint.textContent = "1 selected — pick at least 1 more stock to compare";
+        } else if (eligible.length >= 2) {
+          generateCompareBtn.textContent = "Copy comparison prompt for AI";
+          compareSelectionHint.textContent = "Pick at least 2 stocks that passed the 10-Year Test";
+        } else if (eligible.length === 1) {
+          generateCompareBtn.textContent = "Copy comparison prompt for AI";
+          compareSelectionHint.textContent = "1 eligible stock saved — need at least 1 more that passed the 10-Year Test";
         } else {
-          generateCompareBtn.textContent = "Generate & copy comparison prompt";
-          compareSelectionHint.textContent = "You need saved deep-dive reports first";
+          generateCompareBtn.textContent = "Copy comparison prompt for AI";
+          compareSelectionHint.textContent = "No stocks have passed the 10-Year Market Closure Test yet";
         }
       }
 
@@ -4717,26 +4908,38 @@
         if (!comparePickerGrid) return;
         comparePickerGrid.innerHTML = "";
 
-        // Prune deleted IDs
+        var eligible = getEligibleCompareReports();
+        var excludedCount = Math.max(0, savedReportsCache.length - eligible.length);
+
+        if (compareEligibilityNote) {
+          compareEligibilityNote.textContent =
+            excludedCount > 0
+              ? "Only stocks that passed the 10-Year Market Closure Test appear here (" +
+                excludedCount + (excludedCount === 1 ? " other report" : " other reports") +
+                " excluded — view all in Research library)."
+              : "Only stocks that passed the 10-Year Market Closure Test appear here.";
+        }
+
+        // Prune deleted or ineligible IDs
         var validMap = {};
-        savedReportsCache.forEach(function (item) { validMap[item.id] = true; });
+        eligible.forEach(function (item) { validMap[item.id] = true; });
         Object.keys(compareState.selectedIds).forEach(function (k) {
           if (!validMap[k]) delete compareState.selectedIds[k];
         });
 
-        if (savedReportsCache.length < 2) {
+        if (eligible.length < 2) {
           compareEmptyHint.style.display = "flex";
           compareEmptyHint.classList.add("visible");
           compareEmptyText.textContent =
-            savedReportsCache.length === 1
-              ? "You have 1 saved deep-dive report (" + savedReportsCache[0].symbol + "). Save at least 1 more deep-dive report to compare them head-to-head."
-              : "No saved deep-dive reports yet. Run and save at least 2 deep-dive reports first so you can compare them head-to-head.";
+            eligible.length === 1
+              ? "Only 1 saved report (" + eligible[0].symbol + ") passed the 10-Year Market Closure Test. Save at least 1 more passing report to compare."
+              : "No saved reports have passed the 10-Year Market Closure Test yet. Complete deep-dive research first.";
         } else {
           compareEmptyHint.style.display = "none";
           compareEmptyHint.classList.remove("visible");
         }
 
-        savedReportsCache.forEach(function (item) {
+        eligible.forEach(function (item) {
           var isSelected = Boolean(compareState.selectedIds[item.id]);
           var card = document.createElement("button");
           card.type = "button";
@@ -4778,7 +4981,7 @@
       }
 
       compareSelectAllBtn.addEventListener("click", function () {
-        savedReportsCache.forEach(function (item) {
+        getEligibleCompareReports().forEach(function (item) {
           compareState.selectedIds[item.id] = true;
         });
         renderComparePicker();
@@ -4792,96 +4995,77 @@
       compareFocusGroup.addEventListener("click", function (e) {
         var btn = e.target.closest("button[data-focus]");
         if (!btn) return;
-        compareState.focus = btn.getAttribute("data-focus");
-        compareFocusGroup.querySelectorAll(".pill-opt").forEach(function (b) {
-          b.classList.toggle("active", b === btn);
-        });
+        setCompareFocus(btn.getAttribute("data-focus"));
       });
 
-      if (generateAlertsPromptBtn) {
-        generateAlertsPromptBtn.addEventListener("click", async function () {
-          var ids = getSelectedCompareIds();
-          if (ids.length < 1) {
-            showToast("Select at least 1 saved deep-dive report first", "error");
-            return;
-          }
-          generateAlertsPromptBtn.disabled = true;
-          try {
-            var res = await apiJson("/api/compare/alerts-prompt", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ reportIds: ids })
-            });
-            compareState.lastPrompt = res.prompt || "";
-            compareState.lastPromptKind = "alerts";
-            if (compareState.lastPrompt && navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(compareState.lastPrompt).catch(function () {});
-            }
-            var symJoin = Array.isArray(res.symbols) ? res.symbols.join(", ") : ids.length + " stocks";
-            compareCopiedText.textContent =
-              "Copied alerts file prompt for " + symJoin +
-              " (under each stock's suggested buy price) — paste into Gemini, then import the JSON file or reply in Price watchlist.";
-            if (compareOpenImportBtn) compareOpenImportBtn.style.display = "inline-flex";
-            compareCopiedBar.classList.add("visible");
-            showToast("Alerts file prompt copied for " + symJoin + "!");
-          } catch (err) {
-            showToast(err.message, "error");
-          } finally {
-            syncCompareButtonState();
-          }
-        });
-      }
-
-      if (compareOpenImportBtn) {
-        compareOpenImportBtn.addEventListener("click", function () {
-          navigate("watchlist");
-          setShareDrawer(true);
-        });
-      }
-
-      generateCompareBtn.addEventListener("click", async function () {
-        var ids = getSelectedCompareIds();
-        if (ids.length < 2) {
-          showToast("Select at least 2 saved deep-dive reports first", "error");
-          return;
+      async function generateAndCopyComparisonPrompt(ids, focus, opts) {
+        var options = opts || {};
+        if (!Array.isArray(ids) || ids.length < 2) {
+          showToast("At least 2 stocks that passed the 10-Year Market Closure Test are needed to compare", "error");
+          return false;
         }
         generateCompareBtn.disabled = true;
         try {
           var res = await apiJson("/api/compare/prompt", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ reportIds: ids, focus: compareState.focus })
+            body: JSON.stringify({ reportIds: ids, focus: focus || compareState.focus })
           });
           compareState.lastPrompt = res.prompt || "";
-          compareState.lastPromptKind = "compare";
+          compareState.selectedIds = {};
+          ids.forEach(function (id) {
+            compareState.selectedIds[id] = true;
+          });
           if (compareState.lastPrompt && navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(compareState.lastPrompt).catch(function () {});
           }
-          var symJoin = Array.isArray(res.symbols) ? res.symbols.join(" vs. ") : ids.length + " stocks";
+          renderComparePicker();
+          var symCount = Array.isArray(res.symbols) ? res.symbols.length : ids.length;
           compareCopiedText.textContent =
-            "Copied comparison prompt for " + symJoin + " — paste into Gemini, then paste its JSON verdict below.";
-          if (compareOpenImportBtn) compareOpenImportBtn.style.display = "none";
+            "Comparison prompt copied (" + symCount + " stocks) — paste into Gemini, then paste its JSON verdict below.";
           compareCopiedBar.classList.add("visible");
+          if (cmpRecopyStep2Btn) cmpRecopyStep2Btn.style.display = "inline-flex";
+          if (cmpPasteHint) {
+            cmpPasteHint.textContent = "Prompt on clipboard (" + symCount + " stocks) — paste into Gemini, then click below";
+          }
+          setCollapsibleOpen(cmpStep1Panel, false);
           setCollapsibleOpen(cmpPastePanel, true);
-          showToast("Comparison prompt copied for " + symJoin + "!");
+          if (options.fromBatchComplete) {
+            clearDdQueue();
+            navigate("compare");
+          }
+          if (cmpPastePanel) {
+            setTimeout(function () {
+              cmpPastePanel.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 60);
+          }
+          showToast("Comparison prompt copied (" + symCount + " stocks) — paste into Gemini, then paste its reply here!");
+          return true;
         } catch (err) {
           showToast(err.message, "error");
+          return false;
         } finally {
           syncCompareButtonState();
         }
+      }
+
+      generateCompareBtn.addEventListener("click", function () {
+        var ids = getSelectedCompareIds();
+        generateAndCopyComparisonPrompt(ids, compareState.focus);
       });
 
-      compareRecopyBtn.addEventListener("click", function () {
+      function recopyLastComparePrompt() {
         if (!compareState.lastPrompt) return;
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(compareState.lastPrompt).catch(function () {});
         }
-        showToast(
-          compareState.lastPromptKind === "alerts"
-            ? "Copied alerts file prompt to clipboard!"
-            : "Copied comparison prompt to clipboard!"
-        );
-      });
+        showToast("Copied comparison prompt to clipboard!");
+      }
+
+      compareRecopyBtn.addEventListener("click", recopyLastComparePrompt);
+      if (cmpRecopyStep2Btn) {
+        cmpRecopyStep2Btn.addEventListener("click", recopyLastComparePrompt);
+      }
 
       function riskClass(level) {
         var s = String(level || "").toLowerCase();
@@ -5164,6 +5348,69 @@
           });
           flipPanel.appendChild(fUl);
           compareResultHost.appendChild(flipPanel);
+        }
+
+        // 5. Next Step: Generate Alerts File Prompt (offered AFTER verdict is ready)
+        var matchedReportIds = [];
+        var seenSym = {};
+        rankings.forEach(function (r) {
+          var symUp = String(r.symbol || "").trim().toUpperCase();
+          if (!symUp || seenSym[symUp]) return;
+          seenSym[symUp] = true;
+          var match = savedReportsCache.find(function (rep) {
+            return String(rep.symbol || "").toUpperCase() === symUp;
+          });
+          if (match && match.id) matchedReportIds.push(match.id);
+        });
+
+        if (matchedReportIds.length > 0) {
+          var alertsNextPanel = el("div", "panel no-print");
+          var alertsHead = el("div", "settings-panel-head");
+          var alertsCopy = el("div");
+          alertsCopy.appendChild(el("h3", "help-section-title", "Next step · Track buy prices"));
+          alertsCopy.appendChild(
+            el(
+              "span",
+              "setting-hint",
+              "Ready to monitor these " + matchedReportIds.length + " finalists? Copy an AI prompt to build an importable Stonks price-alerts JSON file."
+            )
+          );
+          var alertsActs = el("div", "prog-actions");
+          var alertsPromptBtn = el("button", "btn btn-gold btn-sm", "Copy alerts file prompt");
+          alertsPromptBtn.type = "button";
+          var openImportBtn = el("button", "btn btn-primary btn-sm", "Open Watchlist Import →");
+          openImportBtn.type = "button";
+          openImportBtn.style.display = "none";
+          openImportBtn.addEventListener("click", function () {
+            navigate("watchlist");
+            setShareDrawer(true);
+          });
+          alertsPromptBtn.addEventListener("click", async function () {
+            alertsPromptBtn.disabled = true;
+            try {
+              var res = await apiJson("/api/compare/alerts-prompt", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ reportIds: matchedReportIds })
+              });
+              if (res.prompt && navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(res.prompt).catch(function () {});
+              }
+              openImportBtn.style.display = "inline-flex";
+              alertsPromptBtn.textContent = "Copy alerts file prompt again";
+              showToast("Alerts file prompt copied — paste into Gemini, then import in Price watchlist!");
+            } catch (err) {
+              showToast(err.message, "error");
+            } finally {
+              alertsPromptBtn.disabled = false;
+            }
+          });
+          alertsActs.appendChild(alertsPromptBtn);
+          alertsActs.appendChild(openImportBtn);
+          alertsHead.appendChild(alertsCopy);
+          alertsHead.appendChild(alertsActs);
+          alertsNextPanel.appendChild(alertsHead);
+          compareResultHost.appendChild(alertsNextPanel);
         }
       }
 
@@ -5545,7 +5792,7 @@
       // Keep saved scan / Stage 2 relative age labels fresh while app stays open
       setInterval(function () {
         if (state.view === "scan") {
-          if (lastScanResultsData && !isLiveScanProgressShowing()) {
+          if (lastScanResultsData) {
             renderSavedScanResults(lastScanResultsData);
           }
           if (lastScanSkippedData) {

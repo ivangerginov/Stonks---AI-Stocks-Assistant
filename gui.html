@@ -25,6 +25,11 @@
       </button>
     </div>
     <div class="chrome-right">
+      <button id="libraryNavBtn" class="chrome-btn chrome-library" type="button" title="Open your saved deep-dive research library">
+        <span aria-hidden="true">▤</span>
+        <span>Research library</span>
+        <span id="libraryNavCount" class="chrome-count mono">0</span>
+      </button>
       <button id="updateNavBtn" class="chrome-btn chrome-update" type="button" style="display: none;" title="A newer version of Stonks is available on GitHub">
         <span aria-hidden="true">↑</span>
         <span>Update available</span>
@@ -89,13 +94,27 @@
                 <span class="menu-title">Compare stocks</span>
                 <span id="menuCompareBadge" class="menu-tag">Decide</span>
               </span>
-              <span class="menu-desc">Pit your deep-dived finalists against each other on 5-year upside, downside risk, and tradeoffs to pick the winner.</span>
+              <span class="menu-desc">Pit your 10-Year Market Closure Test survivors head-to-head on 5-year upside, downside risk, and tradeoffs.</span>
+            </span>
+            <span class="menu-arrow" aria-hidden="true">→</span>
+          </button>
+
+          <div class="menu-divider" aria-hidden="true"><span>Library &amp; Monitoring</span></div>
+
+          <button type="button" class="menu-item library-item" data-nav="library">
+            <span class="menu-num mono">4</span>
+            <span class="menu-copy">
+              <span class="menu-title-row">
+                <span class="menu-title">Saved research library</span>
+                <span id="menuLibraryBadge" class="menu-tag mono">0 reports</span>
+              </span>
+              <span class="menu-desc">Browse all saved deep-dive reports in one place, inspect 10-Year Test verdicts, or re-run any stock in AI for fresher data.</span>
             </span>
             <span class="menu-arrow" aria-hidden="true">→</span>
           </button>
 
           <button type="button" class="menu-item gold-item" data-nav="alerts">
-            <span class="menu-num mono">4</span>
+            <span class="menu-num mono">5</span>
             <span class="menu-copy">
               <span class="menu-title-row">
                 <span class="menu-title">Check market &amp; alerts</span>
@@ -107,7 +126,7 @@
           </button>
 
           <button type="button" class="menu-item gold-item" data-nav="watchlist">
-            <span class="menu-num mono">5</span>
+            <span class="menu-num mono">6</span>
             <span class="menu-copy">
               <span class="menu-title-row">
                 <span class="menu-title">Price watchlist</span>
@@ -155,12 +174,13 @@
         </div>
 
         <div class="panel">
+          <div class="step-panel-head">
+            <span class="step-pill mono">Step 1</span>
+            <h3 class="help-section-title">Choose market &amp; run first scan</h3>
+          </div>
           <div class="controls-row">
             <div class="field" style="flex: 1 1 100%;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                <span class="field-label">Market regions</span>
-                <span id="regionSummaryHint" class="setting-hint">All 5 regions (full World ETF)</span>
-              </div>
+              <span class="field-label">Market regions</span>
               <div class="region-check-group" id="regionGroup" role="group" aria-label="Market regions">
                 <button type="button" class="region-chip region-chip-all active" data-region-all="1" aria-pressed="true" title="Toggle all World ETF regions on or off">
                   <span class="region-check-box" aria-hidden="true">✓</span>
@@ -190,14 +210,6 @@
             </div>
 
             <div class="field">
-              <span class="field-label">Output</span>
-              <div class="pill-group" id="outputModeGroup" role="group" aria-label="Output mode">
-                <button type="button" class="pill-opt active" data-mode="clipboard">Clipboard</button>
-                <button type="button" class="pill-opt" data-mode="file">Desktop file</button>
-              </div>
-            </div>
-
-            <div class="field">
               <span class="field-label">Dividends</span>
               <label class="toggle-switch" for="includeDividendsToggle">
                 <input id="includeDividendsToggle" type="checkbox">
@@ -219,6 +231,21 @@
               ▶ Start market scan
             </button>
           </div>
+
+          <!-- Inline Scan Progress Bar (directly beneath Start market scan) -->
+          <div id="scanInlineProgress" class="scan-inline-progress">
+            <div class="scan-inline-meta">
+              <span id="scanEtaText" class="scan-eta-text">Estimated time remaining: calculating...</span>
+              <div class="scan-inline-right">
+                <span id="scanCountText" class="setting-hint mono"></span>
+                <span id="scanInlinePct" class="mono">0%</span>
+                <button id="scanInlineStopBtn" type="button" class="btn btn-danger btn-sm">■ Stop</button>
+              </div>
+            </div>
+            <div id="scanInlineBar" class="loading-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div id="scanInlineFill" class="loading-fill"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Saved Checkpoint Auto-Resume Banner -->
@@ -230,37 +257,44 @@
           </div>
         </div>
 
-        <!-- Scan Progress & Passed Companies (only visible for scan runs) -->
-        <div id="scanProgressHost"></div>
+        <!-- Persistent Last Market Scan Results Summary (Step 2 — collapsed by default so user focuses on Step 1) -->
+        <div id="savedScanResultsPanel" class="panel saved-scan-panel collapsible-panel">
+          <button type="button" class="collapsible-toggle" data-collapsible-toggle="savedScanResultsPanel" aria-expanded="false">
+            <span class="collapsible-toggle-left">
+              <span class="collapsible-caret" aria-hidden="true">▸</span>
+              <span class="step-pill gold mono">Step 2</span>
+              <span class="help-section-title">Copy Stage 2 prompt for AI</span>
+              <span id="savedScanCountPill" class="count-pill mono">0</span>
+              <span id="savedScanAgeBadge" class="scan-age-badge"></span>
+            </span>
+            <span class="collapsible-action-hint">Expand</span>
+          </button>
 
-        <!-- Persistent Last Market Scan Results Summary -->
-        <div id="savedScanResultsPanel" class="panel saved-scan-panel">
-          <div class="settings-panel-head">
-            <div class="saved-scan-head-left">
-              <div class="saved-scan-title-row">
-                <h3 class="help-section-title">Stage 1 · Last market scan</h3>
-                <span id="savedScanCountPill" class="count-pill mono">0</span>
-                <span id="savedScanAgeBadge" class="scan-age-badge"></span>
+          <div class="collapsible-body">
+            <div id="savedScanNextStep"></div>
+
+            <div class="settings-panel-head">
+              <div class="saved-scan-head-left">
+                <span id="savedScanMeta" class="setting-hint"></span>
               </div>
-              <span id="savedScanMeta" class="setting-hint"></span>
+              <div class="saved-scan-actions">
+                <button id="savedScanCopyPromptBtn" type="button" class="btn btn-gold btn-sm">Copy Stage 2 prompt</button>
+                <button id="savedScanClearBtn" type="button" class="btn btn-ghost btn-sm">Clear</button>
+              </div>
             </div>
-            <div class="saved-scan-actions">
-              <button id="savedScanCopyPromptBtn" type="button" class="btn btn-gold btn-sm">Copy Stage 2 prompt</button>
-              <button id="savedScanClearBtn" type="button" class="btn btn-ghost btn-sm">Clear</button>
-            </div>
-          </div>
 
-          <div id="savedScanTelemetry" class="telemetry-grid"></div>
-          <div id="savedScanNextStep"></div>
+            <div id="savedScanTelemetry" class="telemetry-grid"></div>
+          </div>
         </div>
 
-        <!-- Stage 2 AI Shortlist (Collapsible — expand when ready to paste Gemini's JSON) -->
+        <!-- Step 3: Paste Stage 2 AI Response -->
         <div id="stage2Panel" class="panel collapsible-panel">
           <button id="stage2ToggleBtn" type="button" class="collapsible-toggle" aria-expanded="false">
             <span class="collapsible-toggle-left">
               <span class="collapsible-caret" aria-hidden="true">▸</span>
-              <span class="help-section-title">Stage 2 · AI shortlist</span>
-              <span id="stage2StatusPill" class="setting-hint">Click to expand after running Stage 2 prompt in Gemini</span>
+              <span class="step-pill mono">Step 3</span>
+              <span class="help-section-title">Paste AI response</span>
+              <span id="stage2StatusPill" class="setting-hint">Paste Gemini's Stage 2 JSON reply after running Step 2</span>
               <span id="stage2HeaderAgeBadge" class="scan-age-badge" style="display: none;"></span>
             </span>
             <span id="stage2ExpandLabel" class="collapsible-action-hint">Expand</span>
@@ -269,10 +303,10 @@
           <div class="collapsible-body">
             <div class="settings-panel-head">
               <div>
-                <span class="setting-hint">Paste Gemini's Stage 2 JSON response here to see surviving stocks and pick batches for deep-dive.</span>
+                <span class="setting-hint">Copy Gemini's Stage 2 JSON reply, then paste it here to unlock your survivor stocks for deep-dive batches.</span>
               </div>
               <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                <button id="stage2ClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard</button>
+                <button id="stage2ClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste AI response from clipboard</button>
                 <button id="stage2ManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
                 <button id="stage2ClearBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Clear</button>
               </div>
@@ -422,34 +456,72 @@
           </div>
         </div>
 
-        <!-- Saved Deep-Dive Research Library (Collapsed by default) -->
-        <div id="savedReportsPanel" class="panel collapsible-panel" style="display: none;">
-          <button type="button" class="collapsible-toggle" data-collapsible-toggle="savedReportsPanel" aria-expanded="false">
-            <span class="collapsible-toggle-left">
-              <span class="collapsible-caret" aria-hidden="true">▸</span>
-              <span class="help-section-title">Saved research library</span>
-              <span id="savedReportsCountPill" class="count-pill mono">0 reports</span>
-            </span>
-            <span class="collapsible-action-hint">Expand</span>
-          </button>
-
-          <div class="collapsible-body">
-            <div class="settings-panel-head">
-              <div>
-                <span class="setting-hint">Previously rendered deep-dive reports stored locally</span>
-              </div>
-              <button id="libraryCompareBtn" type="button" class="btn btn-gold btn-sm" data-nav="compare" style="display: none;">
-                Compare stocks →
-              </button>
-            </div>
-            <div id="savedReportsList" class="library-grid"></div>
-          </div>
-        </div>
-
         <!-- Clean progressive handoff to Set Target Price -->
         <div id="analyzeHandoff" class="handoff-bar">
           <span id="handoffText" class="handoff-text">Finished reviewing in Gemini? Set your disciplined buy price.</span>
           <button id="handoffBtn" type="button" class="btn btn-gold btn-sm">Set target price →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================
+         VIEW 2B: SAVED RESEARCH LIBRARY (Standalone View)
+         ====================================================== -->
+    <section id="view-library" class="view" aria-labelledby="libraryTitle">
+      <div class="subview-wrap wide">
+        <div class="subview-head">
+          <div>
+            <div class="subview-kicker">Saved research</div>
+            <div class="title-with-help">
+              <h2 id="libraryTitle" class="subview-title">Research library</h2>
+              <span id="savedReportsCountPill" class="count-pill mono">0 reports</span>
+            </div>
+            <p class="subview-desc">
+              All saved AI deep-dive reports stored locally. Open any report, check its 10-Year Market Closure Test result, or copy a fresh prompt to re-run a company in AI for newer data.
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <button id="libraryCompareBtn" type="button" class="btn btn-gold btn-sm" data-nav="compare" style="display: none;">
+              Compare eligible stocks →
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-nav="analyze">
+              + New deep-dive
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Refresh / Re-Run in AI Handoff Banner -->
+        <div id="libraryRefreshBar" class="handoff-bar">
+          <span id="libraryRefreshText" class="handoff-text">Fresh prompt copied — paste into Gemini, then paste Gemini's reply back here.</span>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <button id="libraryPasteRefreshBtn" type="button" class="btn btn-primary btn-sm">Paste updated report from clipboard</button>
+            <button id="libraryRecopyRefreshBtn" type="button" class="btn btn-gold btn-sm">Copy prompt again</button>
+            <button id="libraryDismissRefreshBtn" type="button" class="btn btn-ghost btn-sm">Dismiss</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="library-toolbar">
+            <div class="pill-group" id="libraryFilterGroup" role="group" aria-label="Filter saved reports">
+              <button type="button" class="pill-opt active" data-lib-filter="all">All</button>
+              <button type="button" class="pill-opt" data-lib-filter="passed10y">Passed 10Y test</button>
+              <button type="button" class="pill-opt" data-lib-filter="failed10y">Failed 10Y test</button>
+            </div>
+            <input
+              id="librarySearchInput"
+              type="text"
+              class="library-search-input"
+              placeholder="Search ticker or company..."
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Search saved reports"
+            >
+          </div>
+
+          <div id="savedReportsList" class="library-grid"></div>
+          <div id="savedReportsEmpty" class="empty-state" style="display: none;">
+            No saved deep-dive reports yet. Run a market scan or deep-dive a stock to build your library.
+          </div>
         </div>
       </div>
     </section>
@@ -483,7 +555,7 @@
           <div class="collapsible-body">
             <div class="settings-panel-head">
               <div>
-                <span class="setting-hint">Choose the saved deep-dive reports you want to pit head-to-head.</span>
+                <span id="compareEligibilityNote" class="setting-hint">Only stocks that passed the 10-Year Market Closure Test appear here.</span>
               </div>
               <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                 <button id="compareSelectAllBtn" type="button" class="btn btn-ghost btn-sm">Select all</button>
@@ -494,7 +566,7 @@
             <div id="comparePickerGrid" class="compare-pick-grid"></div>
 
             <div id="compareEmptyHint" class="handoff-bar" style="display: none;">
-              <span id="compareEmptyText" class="handoff-text">Save at least 2 deep-dive reports first so you can compare them head-to-head.</span>
+              <span id="compareEmptyText" class="handoff-text">Save at least 2 deep-dive reports that pass the 10-Year Market Closure Test first.</span>
               <button type="button" class="btn btn-primary btn-sm" data-nav="analyze">Go to deep-dive →</button>
             </div>
 
@@ -524,11 +596,8 @@
               </div>
 
               <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                <button id="generateAlertsPromptBtn" type="button" class="btn btn-gold" disabled title="Copy an AI prompt that creates an importable Stonks alerts JSON file (under each stock's suggested buy price)">
-                  Copy alerts file prompt
-                </button>
                 <button id="generateCompareBtn" type="button" class="btn btn-primary" disabled>
-                  Generate &amp; copy comparison prompt
+                  Copy comparison prompt for AI
                 </button>
               </div>
             </div>
@@ -536,7 +605,6 @@
             <div id="compareCopiedBar" class="handoff-bar">
               <span id="compareCopiedText" class="handoff-text">Comparison prompt copied to your clipboard — paste into Gemini, then bring the response back below.</span>
               <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                <button id="compareOpenImportBtn" type="button" class="btn btn-primary btn-sm" style="display: none;">Open Watchlist Import →</button>
                 <button id="compareRecopyBtn" type="button" class="btn btn-gold btn-sm">Copy prompt again</button>
               </div>
             </div>
@@ -548,8 +616,8 @@
           <button type="button" class="collapsible-toggle" data-collapsible-toggle="cmpPastePanel" aria-expanded="false">
             <span class="collapsible-toggle-left">
               <span class="collapsible-caret" aria-hidden="true">▸</span>
-              <span class="help-section-title">Step 2 · View comparison verdict</span>
-              <span class="setting-hint">Expand after copying Gemini's comparison JSON</span>
+              <span class="help-section-title">Step 2 · Paste AI comparison verdict</span>
+              <span id="cmpPasteHint" class="setting-hint">Paste the copied prompt into Gemini, then paste its JSON reply here</span>
             </span>
             <span class="collapsible-action-hint">Expand</span>
           </button>
@@ -557,10 +625,11 @@
           <div class="collapsible-body">
             <div class="settings-panel-head">
               <div>
-                <span class="setting-hint">Copy Gemini's JSON response and display the upside, risk, and tradeoff breakdown right here.</span>
+                <span class="setting-hint">Paste your comparison prompt into Gemini, copy Gemini's JSON reply, and click below to view the full verdict.</span>
               </div>
               <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                <button id="cmpClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste from clipboard &amp; view</button>
+                <button id="cmpClipboardBtn" type="button" class="btn btn-gold btn-sm">Paste AI verdict from clipboard</button>
+                <button id="cmpRecopyStep2Btn" type="button" class="btn btn-ghost btn-sm" style="display: none;">Copy prompt again</button>
                 <button id="cmpManualToggleBtn" type="button" class="btn btn-ghost btn-sm">Paste manually</button>
               </div>
             </div>
@@ -1365,6 +1434,7 @@
               <button id="rvZoomReset" type="button" class="zoom-readout mono" title="Reset zoom to 100% (Ctrl 0)">100%</button>
               <button id="rvZoomIn" type="button" class="zoom-btn" title="Zoom in (Ctrl +)">+</button>
             </div>
+            <button id="rvRerunBtn" type="button" class="btn btn-ghost btn-sm" style="display: none;" title="Copy a fresh AI prompt to re-run this company with up-to-date data">↻ Re-run in AI</button>
             <button id="rvSetTargetBtn" type="button" class="btn btn-gold btn-sm" style="display: none;">★ Set target price →</button>
             <button id="rvPrintBtn" type="button" class="btn btn-ghost btn-sm">Print / save PDF</button>
             <button id="rvFullscreenBtn" type="button" class="btn btn-ghost btn-sm" title="Focus on document full screen">⛶ Full screen</button>

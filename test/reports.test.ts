@@ -8,6 +8,8 @@ const tempDir = mkdtempSync(join(tmpdir(), "stonks-reports-"));
 process.env.STONKS_DATA_DIR = tempDir;
 
 const {
+  MAX_COMPARE_PROMPT_CHARS,
+  buildComparisonPrompt,
   buildDeepDivePrompt,
   buildWatchlistAlertsPrompt,
   exportBackupBundle,
@@ -19,6 +21,8 @@ const {
   listComparisons,
   loadLastScanResultsReport,
   parsePassedCompaniesFromPrompt,
+  parseTenYearClosureFromHtml,
+  parseTenYearClosureFromJson,
   renderDeepDiveJsonAsHtml,
   safeFileId,
   sanitizeRawHtmlReport,
@@ -221,16 +225,82 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     }
   });
 
-  it("builds single and batch-of-3 deep-dive prompts cleanly", () => {
+  it("builds single, batch-of-3, and fresh re-run deep-dive prompts with 10Y gate rule", () => {
     const single = buildDeepDivePrompt(["cprt"], "2026-12-21");
     assert.ok(single.includes("**CPRT**"));
     assert.ok(single.includes('"type": "stonks_deep_dive"'));
+    assert.ok(single.includes("10-YEAR MARKET CLOSURE TEST"));
     assert.equal(single.includes('"stonks_deep_dive_batch"'), false);
 
     const batch = buildDeepDivePrompt(["adbe", "cprt", "nflx", "ADBE"], "2026-12-21");
     assert.ok(batch.includes("ALL 3 companies"));
     assert.ok(batch.includes('"type": "stonks_deep_dive_batch"'));
     assert.ok(batch.includes("ADBE, CPRT, NFLX"));
+
+    const refresh = buildDeepDivePrompt(["cprt"], "2026-12-21", {
+      refresh: true,
+      previousAsOfDate: "2026-10-01",
+    });
+    assert.ok(refresh.includes("FRESH DATA REFRESH"));
+    assert.ok(refresh.includes("2026-10-01"));
+  });
+
+  it("extracts 10-Year Market Closure Test result from JSON and rendered HTML", () => {
+    assert.equal(
+      parseTenYearClosureFromJson({ verdict: { gates: { tenYearClosure: { answer: "Yes", note: "Durable" } } } }),
+      true
+    );
+    assert.equal(
+      parseTenYearClosureFromJson({ verdict: { gates: { tenYearClosure: { answer: "No", note: "Cyclical" } } } }),
+      false
+    );
+    assert.equal(parseTenYearClosureFromJson({ verdict: {} }), null);
+
+    const htmlYes = renderDeepDiveJsonAsHtml({
+      snapshot: { symbol: "CPRT", company: "Copart", asOfDate: "2026-12-21" },
+      verdict: { choice: "Buy Now", polarity: "buy", gates: { tenYearClosure: { answer: "Yes", note: "Wide moat" } } },
+    });
+    const htmlNo = renderDeepDiveJsonAsHtml({
+      snapshot: { symbol: "SNDK", company: "SanDisk", asOfDate: "2026-12-21" },
+      verdict: { choice: "Watchlist", polarity: "watch", gates: { tenYearClosure: { answer: "No", note: "Boom bust" } } },
+    });
+    assert.equal(parseTenYearClosureFromHtml(htmlYes), true);
+    assert.equal(parseTenYearClosureFromHtml(htmlNo), false);
+  });
+
+  it("keeps comparison prompts strictly under context budget even for many verbose reports", () => {
+    const bigBlob = "Detailed financial commentary and peer context. ".repeat(350);
+    const dossiers = Array.from({ length: 12 }, (_, idx) => {
+      const sym = `STK${idx + 1}`;
+      return {
+        summary: {
+          id: `deep_dive_${sym}_2026-12-21`,
+          symbol: sym,
+          company: `Company ${idx + 1}`,
+          asOfDate: "2026-12-21",
+          verdict: "Watchlist",
+          polarity: "watch" as const,
+          targetPrice: 100 + idx,
+          currency: "USD",
+          format: "json" as const,
+          savedAt: "2026-12-21T10:00:00.000Z",
+          tenYearClosurePassed: true,
+        },
+        content: JSON.stringify({
+          snapshot: { symbol: sym, company: `Company ${idx + 1}`, currency: "USD", currentPrice: 110 + idx, marketCap: "$20B" },
+          verdict: { choice: "Watchlist", synthesis: bigBlob, gates: { tenYearClosure: { answer: "Yes", note: "Strong" } } },
+          valuation: { targetPrice: 100 + idx, conclusion: bigBlob },
+          financials: { conclusion: bigBlob },
+          moatAndRisks: { moatSources: ["Brand", "Scale"], conclusion: bigBlob },
+        }),
+      };
+    });
+
+    const prompt = buildComparisonPrompt(dossiers, "balanced");
+    assert.ok(prompt.length <= MAX_COMPARE_PROMPT_CHARS, `Expected <= ${MAX_COMPARE_PROMPT_CHARS}, got ${prompt.length}`);
+    assert.ok(prompt.includes("OUTPUT LENGTH BUDGET (CRITICAL — 12 STOCKS)"));
+    assert.ok(prompt.includes("STK1"));
+    assert.ok(prompt.includes("STK12"));
   });
 
   it("builds a watchlist alerts file prompt using each stock's suggested under-X target price", () => {

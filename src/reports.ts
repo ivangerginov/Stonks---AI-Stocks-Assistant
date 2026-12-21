@@ -87,6 +87,35 @@ export interface DeepDiveSummary {
   currency: string;
   format: "html" | "json";
   savedAt: string;
+  tenYearClosurePassed?: boolean | null;
+}
+
+export function parseTenYearClosureFromJson(
+  data: Record<string, any> | null | undefined
+): boolean | null {
+  const gate = data?.verdict?.gates?.tenYearClosure;
+  if (gate === undefined || gate === null) return null;
+  const raw =
+    typeof gate === "object"
+      ? String((gate as Record<string, unknown>).answer ?? "").trim()
+      : String(gate).trim();
+  if (!raw) return null;
+  if (/^yes\b/i.test(raw)) return true;
+  if (/^no\b/i.test(raw)) return false;
+  return null;
+}
+
+export function parseTenYearClosureFromHtml(html: string): boolean | null {
+  const gateMatch =
+    html.match(
+      /<div[^>]*class="[^"]*gate-bm[^"]*"[^>]*>([\s\S]*?)<\/div>/i
+    ) ||
+    html.match(/10-Year Market Closure Test[\s\S]{0,600}?<\/div>/i);
+  if (!gateMatch) return null;
+  const text = stripHtmlTags(gateMatch[0]);
+  if (/☑\s*Yes\b/i.test(text)) return true;
+  if (/☑\s*No\b/i.test(text)) return false;
+  return null;
 }
 
 export interface ComparisonSummary {
@@ -422,8 +451,18 @@ export function extractMetadataFromTemplateHtml(
   if (!currency) {
     currency = detectCurrencyCode(snapMap.get("current price / 52w range") ?? "");
   }
+  const tenYearClosurePassed = parseTenYearClosureFromHtml(html);
 
-  return { symbol, company, asOfDate, verdict: normalizeVerdictLabel(verdict), polarity, targetPrice, currency };
+  return {
+    symbol,
+    company,
+    asOfDate,
+    verdict: normalizeVerdictLabel(verdict),
+    polarity,
+    targetPrice,
+    currency,
+    tenYearClosurePassed,
+  };
 }
 
 let cachedTemplateCss: string | null = null;
@@ -1080,6 +1119,7 @@ export function saveSingleDeepDiveJson(
     currency: String(snap.currency || ""),
     format: "json",
     savedAt: stored.savedAt,
+    tenYearClosurePassed: parseTenYearClosureFromJson(parsedJson),
   };
 }
 
@@ -1115,7 +1155,25 @@ export function listDeepDiveReports(): DeepDiveSummary[] {
       const metaPath = resolve(REPORTS_DIR, `${id}.meta.json`);
       if (existsSync(metaPath)) {
         const meta = JSON.parse(readFileSync(metaPath, "utf-8")) as DeepDiveSummary;
-        byId.set(id, { ...meta, verdict: normalizeVerdictLabel(meta.verdict), id, format: "html" });
+        let tenYearClosurePassed =
+          meta.tenYearClosurePassed === true || meta.tenYearClosurePassed === false
+            ? meta.tenYearClosurePassed
+            : null;
+        if (meta.tenYearClosurePassed === undefined) {
+          try {
+            const html = readFileSync(resolve(REPORTS_DIR, file), "utf-8");
+            tenYearClosurePassed = parseTenYearClosureFromHtml(html);
+          } catch {
+            tenYearClosurePassed = null;
+          }
+        }
+        byId.set(id, {
+          ...meta,
+          verdict: normalizeVerdictLabel(meta.verdict),
+          id,
+          format: "html",
+          tenYearClosurePassed,
+        });
       } else {
         const html = readFileSync(resolve(REPORTS_DIR, file), "utf-8");
         const parsed = extractMetadataFromTemplateHtml(html);
@@ -1162,6 +1220,7 @@ export function listDeepDiveReports(): DeepDiveSummary[] {
         currency: String(snap.currency || ""),
         format: "json",
         savedAt: String(data.savedAt || snap.asOfDate || ""),
+        tenYearClosurePassed: parseTenYearClosureFromJson(data),
       });
     } catch {
       // skip invalid file
@@ -1312,9 +1371,15 @@ export function loadLastScanResultsReport(): LastScanResultsReport | null {
   return null;
 }
 
+export interface DeepDivePromptOptions {
+  refresh?: boolean;
+  previousAsOfDate?: string;
+}
+
 export function buildDeepDivePrompt(
   rawTickers: string[],
-  today: string = new Date().toISOString().slice(0, 10)
+  today: string = new Date().toISOString().slice(0, 10),
+  options?: DeepDivePromptOptions
 ): string {
   const tickers = [
     ...new Set(
@@ -1330,6 +1395,11 @@ export function buildDeepDivePrompt(
 
   const isBatch = tickers.length > 1;
   const primaryTicker = tickers[0];
+  const isRefresh = Boolean(options?.refresh);
+  const prevDate = String(options?.previousAsOfDate || "").trim();
+  const refreshNote = isRefresh
+    ? `\nFRESH DATA REFRESH${prevDate ? ` (PREVIOUS REPORT: ${prevDate})` : ""}:\n- Pull brand-new, up-to-date market prices, 52W ranges, technical levels, recent quarterly earnings, guidance changes, valuation multiples, and news as of ${today}.\n- Do NOT reuse outdated numbers or conclusions from any prior analysis; re-evaluate every section and gate from scratch.\n`
+    : "";
 
   const sharedRules = `================================================================================
 MANDATORY RESEARCH & CALCULATION RULES
@@ -1338,6 +1408,7 @@ MANDATORY RESEARCH & CALCULATION RULES
    - Research and complete SECTIONS 2 THROUGH 9 FIRST with verified, current market data (exact exchange, trading currency, split-adjusted prices, and primary-filing dividend/split status).
    - Write a crisp 1–2 sentence "conclusion" for each of Sections 2–9.
    - ONLY AFTER Sections 2–9 are complete, synthesize Section 1 ("verdict") from the evidence without confirmation bias.
+   - 10-YEAR MARKET CLOSURE TEST (HARD GATE — verdict.gates.tenYearClosure.answer): Must be strictly "Yes" or "No" (never "Maybe", "Conditional", or blank). Answer "Yes" ONLY if you would confidently hold this business untouched if the stock market closed for 10 years — durable moat, predictable decade-long earning power, sound balance sheet, and low disruption or cyclical-collapse risk. Answer "No" for boom-bust cyclicals, commodity peaks, fragile moats, high disruption risk, weak governance, or "Too Hard" pile businesses. ONLY stocks with "Yes" advance to head-to-head comparison.
    - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).${
      isBatch
        ? `\n   - Give EVERY company the exact same full institutional depth — NEVER abbreviate, summarize, skip fields, or write "similar to above" for later companies.`
@@ -1526,7 +1597,7 @@ MANDATORY RESEARCH & CALCULATION RULES
   return isBatch
     ? `Conduct independent, institutional-grade Pre-Investment Deep-Dive research analyses for ALL ${tickers.length} companies below using verified, up-to-date market data as of ${today}:
 ${tickers.map((t, idx) => `${idx + 1}. **${t}**`).join("\n")}
-
+${refreshNote}
 ${sharedRules}
 
 ================================================================================
@@ -1554,7 +1625,7 @@ ${singleReportSchema
 \`\`\`
 `
     : `Conduct an institutional-grade Pre-Investment Deep-Dive research analysis for **${primaryTicker}** using verified, up-to-date market data as of ${today}.
-
+${refreshNote}
 ${sharedRules}
 
 ================================================================================
@@ -1742,12 +1813,171 @@ ${dossierBlocks}
 `;
 }
 
+export const MAX_COMPARE_PROMPT_CHARS = 42_000;
+
+function clipText(val: unknown, maxLen: number): string {
+  const s = String(val ?? "").replace(/\s+/g, " ").trim();
+  if (!s || s.length <= maxLen) return s;
+  return s.slice(0, Math.max(0, maxLen - 1)).trimEnd() + "…";
+}
+
+export function buildCompactComparisonDossier(
+  rawJson: Record<string, any>,
+  summary: DeepDiveSummary,
+  compactLevel: 0 | 1 | 2 = 0
+): string {
+  const snap = rawJson.snapshot ?? {};
+  const verd = rawJson.verdict ?? {};
+  const val = rawJson.valuation ?? {};
+  const tech = rawJson.technicals ?? {};
+  const biz = rawJson.business ?? {};
+  const thesis = rawJson.thesis ?? {};
+  const fin = rawJson.financials ?? {};
+  const cap = rawJson.capitalAllocation ?? {};
+  const earn = rawJson.earningsHistory ?? {};
+  const moat = rawJson.moatAndRisks ?? {};
+
+  const maxStr = compactLevel === 0 ? 220 : compactLevel === 1 ? 140 : 95;
+  const maxList = compactLevel === 0 ? 3 : compactLevel === 1 ? 2 : 1;
+
+  const lines: string[] = [];
+  const priceTxt =
+    snap.currentPrice !== undefined && snap.currentPrice !== null
+      ? `${snap.currentPrice} ${snap.currency || summary.currency || ""}`.trim()
+      : "—";
+  const targetTxt =
+    val.targetPrice !== undefined && val.targetPrice !== null
+      ? `${val.targetPrice} ${snap.currency || summary.currency || ""}`.trim()
+      : summary.targetPrice !== null
+      ? `${summary.targetPrice} ${summary.currency || ""}`.trim()
+      : "—";
+
+  lines.push(
+    `Profile: ${clipText(snap.sector, 80) || "—"} | MktCap: ${clipText(snap.marketCap, 40) || "—"} | Price: ${priceTxt} | Multiples: ${clipText(snap.multiplesSummary, 100) || "—"}`
+  );
+  lines.push(
+    `Verdict: ${clipText(verd.choice || summary.verdict, 40)} | Regime: ${clipText(verd.regime, 60)} | 10Y Closure: ${clipText(verd.gates?.tenYearClosure?.answer || "Yes", 20)}`
+  );
+  if (verd.synthesis) {
+    lines.push(`Synthesis: ${clipText(verd.synthesis, maxStr)}`);
+  }
+  lines.push(
+    `Valuation: Anchor=${val.fairValueAnchor ?? "—"} (Disc ${val.discountPct ?? "—"}%) | Target=${targetTxt} | VsTarget=${val.currentVsTargetPct !== undefined ? `${val.currentVsTargetPct}%` : "—"} | Zone=${val.actionZones?.currentZone || "—"} | Beta=${val.beta5y || "—"} (${val.volatilityTier || "—"})`
+  );
+  if (val.reverseDcfImpliedGrowth || val.bmOwnerEarningsYield || val.bmQualityPrice) {
+    lines.push(
+      `Intrinsic: RevDCF=${clipText(val.reverseDcfImpliedGrowth, 90) || "—"} | OEY=${clipText(val.bmOwnerEarningsYield, 70) || "—"} | B&M=${clipText(val.bmQualityPrice, 40) || "—"}`
+    );
+  }
+  if (val.conclusion) lines.push(`ValNote: ${clipText(val.conclusion, maxStr)}`);
+
+  lines.push(
+    `Technicals: Trend=${clipText(tech.trendlineStatus, 25) || "—"} | SMA=${clipText(tech.smaStatus, 25) || "—"} | Gate=${clipText(tech.supportGate, 20) || "—"} | Mom=${clipText(tech.momentumStatus, 30) || "—"} | Ret 1Y/3Y/5Y=${tech.returns?.y1 || "—"}/${tech.returns?.y3 || "—"}/${tech.returns?.y5 || "—"} | OffATH=${tech.priceAction?.offAthPct || "—"}`
+  );
+
+  const scorecard = Array.isArray(fin.bmScorecard)
+    ? fin.bmScorecard
+        .map((r: any) => `${clipText(r.criterion, 35)}=${r.grade || "?"}(${clipText(r.figure, 25)})`)
+        .join("; ")
+    : "";
+  if (scorecard) lines.push(`B&M Scorecard: ${clipText(scorecard, maxStr + 60)}`);
+  if (fin.conclusion) lines.push(`Financials: ${clipText(fin.conclusion, maxStr)}`);
+
+  if (compactLevel < 2 && cap.conclusion) {
+    lines.push(`CapitalAlloc: ${clipText(cap.conclusion, maxStr)}`);
+  }
+  if (biz.conclusion) {
+    lines.push(`Business: ${clipText(biz.conclusion, maxStr)}`);
+  }
+
+  const bulls = Array.isArray(thesis.bull)
+    ? thesis.bull.slice(0, maxList).map((x: unknown) => clipText(x, 85)).filter(Boolean)
+    : [];
+  const bears = Array.isArray(thesis.bear)
+    ? thesis.bear.slice(0, maxList).map((x: unknown) => clipText(x, 85)).filter(Boolean)
+    : [];
+  if (bulls.length) lines.push(`Bull: ${bulls.join(" | ")}`);
+  if (bears.length) lines.push(`Bear: ${bears.join(" | ")}`);
+  if (thesis.inversionTest) lines.push(`Inversion: ${clipText(thesis.inversionTest, maxStr)}`);
+
+  const moatSrc = Array.isArray(moat.moatSources) ? moat.moatSources.join(", ") : "";
+  lines.push(
+    `Moat/Risks: Sources=[${clipText(moatSrc, 70)}] | Sentiment=${clipText(moat.sentimentRating, 30) || "—"} | ${clipText(moat.conclusion, maxStr)}`
+  );
+  if (compactLevel === 0 && earn.drawdowns) {
+    lines.push(`Drawdowns: ${clipText(earn.drawdowns, 140)}`);
+  }
+  if (compactLevel === 0 && Array.isArray(verd.thesisBrokenTriggers) && verd.thesisBrokenTriggers.length) {
+    lines.push(
+      `KillTriggers: ${verd.thesisBrokenTriggers
+        .slice(0, 2)
+        .map((t: unknown) => clipText(t, 80))
+        .join(" | ")}`
+    );
+  }
+
+  return lines.join("\n");
+}
+
+function compactDossierContentToBudget(
+  summary: DeepDiveSummary,
+  content: string,
+  maxChars: number
+): string {
+  const trimmed = String(content || "").trim();
+  if (trimmed.length <= maxChars) return trimmed;
+
+  // If raw JSON was passed directly, compact it structurally first
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, any>;
+      for (const level of [0, 1, 2] as const) {
+        const compacted = buildCompactComparisonDossier(parsed, summary, level);
+        if (compacted.length <= maxChars) return compacted;
+      }
+      const ultra = buildCompactComparisonDossier(parsed, summary, 2);
+      return ultra.slice(0, Math.max(200, maxChars - 14)).trimEnd() + "\n...[trimmed]";
+    } catch {
+      // fall through to text truncation
+    }
+  }
+
+  return trimmed.slice(0, Math.max(200, maxChars - 14)).trimEnd() + "\n...[trimmed]";
+}
+
+export function loadComparisonDossier(
+  id: string
+): { summary: DeepDiveSummary; content: string } | null {
+  const safeId = safeFileId(id);
+  const summary = listDeepDiveReports().find((r) => r.id === safeId);
+  if (!summary) return null;
+
+  const jsonPath = resolve(REPORTS_DIR, `${safeId}.json`);
+  if (existsSync(jsonPath)) {
+    try {
+      const rawJson = JSON.parse(
+        readFileSync(jsonPath, "utf-8")
+      ) as Record<string, any>;
+      return {
+        summary,
+        content: buildCompactComparisonDossier(rawJson, summary, 0),
+      };
+    } catch {
+      // fall through
+    }
+  }
+
+  return loadReadableDeepDive(safeId);
+}
+
 export function buildComparisonPrompt(
   dossiers: Array<{ summary: DeepDiveSummary; content: string }>,
   focus: string
 ): string {
   const today = new Date().toISOString().slice(0, 10);
   const symbols = dossiers.map((d) => d.summary.symbol);
+  const count = dossiers.length;
+  const strictBrevity = count >= 6;
 
   const focusMap: Record<string, { label: string; instruction: string }> = {
     balanced: {
@@ -1773,19 +2003,12 @@ export function buildComparisonPrompt(
   };
   const chosenFocus = focusMap[focus] ?? focusMap.balanced;
 
-  const dossierBlocks = dossiers
-    .map(
-      (d, idx) =>
-        `================================================================================\n` +
-        `FINALIST ${idx + 1}: ${d.summary.symbol} — ${d.summary.company} (Report date: ${d.summary.asOfDate || today})\n` +
-        `================================================================================\n` +
-        d.content
-    )
-    .join("\n\n");
-
   const symbolListStr = symbols.join(", ");
+  const outputBudgetRule = strictBrevity
+    ? `- OUTPUT LENGTH BUDGET (CRITICAL — ${count} STOCKS): Keep EVERY text field ultra-concise (<= 14 words per field; exactly 2 short bullets <= 10 words each for "whatYouGain" and "whatYouGiveUp"; 2–3 sentences for "rationale"; 2 "flipTriggers"). In "verdict.allocation", list ONLY stocks receiving >0% allocation (or top 3 if Waiting). Emit compact valid JSON so your full reply finishes well inside your output token limit and NEVER truncates mid-JSON.`
+    : `- OUTPUT LENGTH BUDGET: Keep every text field crisp and high-signal (1 concise sentence per field; 2 concrete bullets each for "whatYouGain" and "whatYouGiveUp") so your full JSON reply completes cleanly without truncation.`;
 
-  return `You are an institutional long-term equity allocator helping me decide between ${dossiers.length} finalist companies (${symbolListStr}) that have already passed quantitative screening and full deep-dive research.
+  const promptPrefix = `You are an institutional long-term equity allocator helping me decide between ${count} finalist companies (${symbolListStr}) that have already passed quantitative screening, full deep-dive research, and the 10-Year Market Closure Test.
 
 Date: ${today}
 Decision focus: ${chosenFocus.label}
@@ -1794,26 +2017,26 @@ Focus rule: ${chosenFocus.instruction}
 ================================================================================
 MANDATORY HEAD-TO-HEAD COMPARISON RULES
 ================================================================================
-1. GROUND EVERYTHING IN THE DEEP-DIVE DOSSIERS BELOW:
+1. GROUND EVERYTHING IN THE COMPACT DEEP-DIVE DOSSIERS BELOW:
    - Compare every finalist side-by-side using the verified metrics, valuation anchors, target prices, margins of safety, technical timing, moats, balance sheets, and risks provided below.
-   - Do NOT fence-sit. Rank every finalist from #1 to #${dossiers.length} with clear reasoning.
+   - Do NOT fence-sit. Rank every finalist from #1 to #${count} with clear reasoning.
 
 2. EXPLICIT UPSIDE & DOWNSIDE RISK MODELING (5-YEAR HORIZON):
-   - For EACH finalist, estimate realistic 5-year return scenarios from its CURRENT price (stating the core EPS/Owner Earnings growth + ending multiple assumptions briefly):
+   - For EACH finalist, estimate realistic 5-year return scenarios from its CURRENT price (stating core EPS/Owner Earnings growth + ending multiple assumptions briefly):
      * Base Case 5Y Total Upside (%) and Annualized CAGR (%)
      * Bull Case 5Y Total Upside (%)
      * Bear / Downside Floor (%) — realistic 1–3 year drawdown or permanent-impairment risk if the bear case plays out
-   - Assign a clear Risk Level ("Low" | "Moderate" | "Elevated" | "High") and explain the #1 risk that could permanently impair capital.
+   - Assign a clear Risk Level ("Low" | "Moderate" | "Elevated" | "High") and state the #1 risk that could permanently impair capital.
 
 3. EXPLICIT TRADEOFFS ("CHOOSING X OVER THE OTHERS"):
    - For EACH finalist, spell out clearly:
-     * What you GAIN by picking it over the other finalists (2–3 concrete advantages)
-     * What you GIVE UP by picking it over the other finalists (2–3 concrete opportunity costs / drawbacks)
+     * What you GAIN by picking it over the other finalists (2 concrete advantages)
+     * What you GIVE UP by picking it over the other finalists (2 concrete opportunity costs / drawbacks)
      * A crisp 1-sentence "Pick this one if..." rule.
 
 4. DECISIVE FINAL VERDICT & CAPITAL ALLOCATION PLAN:
-   - Decide whether I should pick a **Single Winner**, use a **Split Allocation** (with exact percentages summing to 100% across the chosen stocks), or **Wait** on all of them for better prices.
-   - Give concrete **Flip Triggers**: what specific price drop or business event would make #2 overtake #1.
+   - Decide whether I should pick a **Single winner**, use a **Split allocation** (with exact percentages summing to 100% across the chosen stocks), or **Wait for better prices** on all of them.
+   - Give 2 concrete **Flip Triggers**: what specific price drop or business event would make #2 overtake #1.
 
 ================================================================================
 OUTPUT FORMAT (STRICT — RETURN ONLY ONE JSON BLOCK)
@@ -1821,7 +2044,8 @@ OUTPUT FORMAT (STRICT — RETURN ONLY ONE JSON BLOCK)
 Return ONLY a single valid JSON object inside one \`\`\`json code block.
 - Do NOT output prose, markdown tables, or commentary outside the JSON block.
 - Use plain numbers (no "%" or "$") for numeric fields: rank, allocationPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice.
-- Rank finalists from 1 (best) to ${dossiers.length}.
+- Rank all ${count} finalists from 1 (best) to ${count}.
+${outputBudgetRule}
 
 \`\`\`json
 {
@@ -1833,7 +2057,7 @@ Return ONLY a single valid JSON object inside one \`\`\`json code block.
     "decisionType": "Single winner | Split allocation | Wait for better prices",
     "winnerSymbol": "${symbols[0]}",
     "headline": "Crisp 1-sentence bottom-line recommendation.",
-    "rationale": "3–4 sentences synthesizing why this choice wins on risk-adjusted upside, quality, and timing vs. the other finalists.",
+    "rationale": "2–3 sentences synthesizing why this choice wins on risk-adjusted upside, quality, and timing vs. the other finalists.",
     "allocation": [
       { "symbol": "${symbols[0]}", "allocationPct": 100, "role": "Core winner / Starter / Wait / Pass", "timing": "Buy now | Wait for target | Staged DCA" }
     ],
@@ -1850,12 +2074,12 @@ Return ONLY a single valid JSON object inside one \`\`\`json code block.
       "currentPrice": "Price + currency",
       "targetPrice": 0,
       "currency": "USD",
-      "marginOfSafety": "e.g. +5% above target (Watch zone) or -8% below target (Buy zone)",
+      "marginOfSafety": "e.g. +5% above target (Watch) or -8% below target (Buy)",
       "upside5yBasePct": 75,
       "upside5yBaseCagrPct": 11.8,
       "upside5yBullPct": 135,
       "downsideRiskPct": -25,
-      "upsideDrivers": "Brief 1-sentence math behind Base/Bull upside (growth + multiple + buybacks).",
+      "upsideDrivers": "Brief 1-sentence math behind Base/Bull upside.",
       "riskLevel": "Low | Moderate | Elevated | High",
       "biggestRisk": "Single biggest threat to permanent earning power.",
       "moatAndQuality": "Concise 1-line summary (ROIC, moat, balance sheet).",
@@ -1863,12 +2087,12 @@ Return ONLY a single valid JSON object inside one \`\`\`json code block.
       "scoreOutOf100": 85,
       "bestFor": "Short 4–8 word summary of what this stock does best",
       "whatYouGain": [
-        "Concrete advantage 1 vs. the other finalists",
-        "Concrete advantage 2 vs. the other finalists"
+        "Concrete advantage 1 vs. other finalists",
+        "Concrete advantage 2 vs. other finalists"
       ],
       "whatYouGiveUp": [
-        "Concrete tradeoff / opportunity cost 1 vs. the other finalists",
-        "Concrete tradeoff / opportunity cost 2 vs. the other finalists"
+        "Concrete tradeoff 1 vs. other finalists",
+        "Concrete tradeoff 2 vs. other finalists"
       ],
       "pickThisIf": "Pick ${symbols[0]} if you want..."
     }
@@ -1877,11 +2101,33 @@ Return ONLY a single valid JSON object inside one \`\`\`json code block.
 \`\`\`
 
 ================================================================================
-DEEP-DIVE DOSSIERS TO COMPARE
+DEEP-DIVE DOSSIERS TO COMPARE (${count} FINALISTS — ALL PASSED 10Y CLOSURE TEST)
 ================================================================================
 
-${dossierBlocks}
 `;
+
+  const remainingBudget = Math.max(
+    4_000,
+    MAX_COMPARE_PROMPT_CHARS - promptPrefix.length - 120
+  );
+  const perDossierBudget = Math.max(
+    550,
+    Math.floor(remainingBudget / Math.max(1, count)) - 110
+  );
+
+  const dossierBlocks = dossiers
+    .map((d, idx) => {
+      const header = `--- FINALIST ${idx + 1}: ${d.summary.symbol} — ${d.summary.company} (${d.summary.asOfDate || today}) ---\n`;
+      const body = compactDossierContentToBudget(
+        d.summary,
+        d.content,
+        Math.max(400, perDossierBudget - header.length)
+      );
+      return header + body;
+    })
+    .join("\n\n");
+
+  return `${promptPrefix}${dossierBlocks}\n`;
 }
 
 function slugifyFocus(focus: unknown): string {

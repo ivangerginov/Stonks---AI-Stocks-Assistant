@@ -68,9 +68,9 @@ import {
   listComparisons,
   listDeepDiveReports,
   loadAlertPromptDossier,
+  loadComparisonDossier,
   loadLastScanResultsReport,
   loadLastScanSkippedReport,
-  loadReadableDeepDive,
   loadStage2Report,
   renderDeepDiveJsonAsHtml,
   safeFileId,
@@ -599,7 +599,15 @@ const server = createServer(async (req, res) => {
         return;
       }
 
-      const prompt = buildDeepDivePrompt(tickers);
+      const refresh = Boolean(body.refresh);
+      const previousAsOfDate =
+        typeof body.previousAsOfDate === "string"
+          ? body.previousAsOfDate.trim()
+          : undefined;
+      const prompt = buildDeepDivePrompt(tickers, undefined, {
+        refresh,
+        previousAsOfDate,
+      });
       writeFileAtomic(LATEST_DEEP_DIVE_PROMPT_FILE, prompt);
       let clipboardCopied = true;
       try {
@@ -611,6 +619,7 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, {
         ok: true,
         tickers,
+        refresh,
         prompt,
         chars: prompt.length,
         clipboardCopied,
@@ -788,18 +797,29 @@ const server = createServer(async (req, res) => {
         return;
       }
 
-      const dossiers = uniqueIds
-        .map((id) => loadReadableDeepDive(id))
+      const loadedDossiers = uniqueIds
+        .map((id) => loadComparisonDossier(id))
         .filter((d): d is NonNullable<typeof d> => d !== null);
-      if (dossiers.length < 2) {
-        sendJson(res, 404, {
-          error: "Could not load at least 2 selected deep-dive reports.",
+      const eligibleDossiers = loadedDossiers.filter(
+        (d) => d.summary.tenYearClosurePassed === true
+      );
+      const excludedSymbols = loadedDossiers
+        .filter((d) => d.summary.tenYearClosurePassed !== true)
+        .map((d) => d.summary.symbol);
+
+      if (eligibleDossiers.length < 2) {
+        sendJson(res, 400, {
+          error:
+            loadedDossiers.length < 2
+              ? "Could not load at least 2 selected deep-dive reports."
+              : "At least 2 stocks that passed the 10-Year Market Closure Test are required to compare.",
+          excludedSymbols,
         });
         return;
       }
 
       const focus = String(body.focus ?? "balanced").toLowerCase();
-      const prompt = buildComparisonPrompt(dossiers, focus);
+      const prompt = buildComparisonPrompt(eligibleDossiers, focus);
       let clipboardCopied = true;
       try {
         writeClipboardUtf8(prompt);
@@ -811,7 +831,8 @@ const server = createServer(async (req, res) => {
         ok: true,
         prompt,
         chars: prompt.length,
-        symbols: dossiers.map((d) => d.summary.symbol),
+        symbols: eligibleDossiers.map((d) => d.summary.symbol),
+        excludedSymbols,
         focus,
         clipboardCopied,
       });

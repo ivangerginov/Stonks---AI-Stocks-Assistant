@@ -579,15 +579,26 @@ describe("gui.ts server integration", () => {
     });
     assert.equal(badDdPrompt.status, 400);
 
-    // Compare -> Watchlist alerts file prompt endpoint
-    const saveReport = async (symbol: string, company: string, targetPrice: number) => {
+    // Compare -> Watchlist alerts file prompt endpoint & 10-Year Market Closure Test filter
+    const saveReport = async (
+      symbol: string,
+      company: string,
+      targetPrice: number,
+      tenYearAnswer?: "Yes" | "No"
+    ) => {
       const r = await fetch(`${BASE_URL}/api/reports`, {
         method: "POST",
         headers,
         body: JSON.stringify({
           rawText: JSON.stringify({
             snapshot: { symbol, company, currency: "USD", asOfDate: "2026-12-21", currentPrice: targetPrice + 10 },
-            verdict: { choice: "Watchlist", polarity: "watch" },
+            verdict: {
+              choice: "Watchlist",
+              polarity: "watch",
+              ...(tenYearAnswer
+                ? { gates: { tenYearClosure: { answer: tenYearAnswer, note: "Test rationale" } } }
+                : {}),
+            },
             valuation: { targetPrice, fairValueAnchor: targetPrice + 15, discountPct: 15 },
           }),
         }),
@@ -596,8 +607,48 @@ describe("gui.ts server integration", () => {
       return ((await r.json()) as any).id as string;
     };
 
-    const id1 = await saveReport("CPRT", "Copart, Inc.", 35);
-    const id2 = await saveReport("NFLX", "Netflix, Inc.", 58.5);
+    const id1 = await saveReport("CPRT", "Copart, Inc.", 35, "Yes");
+    const id2 = await saveReport("NFLX", "Netflix, Inc.", 58.5, "Yes");
+    const idFail = await saveReport("SNDK", "SanDisk", 80, "No");
+
+    // Re-run prompt with refresh flag
+    const rerunPromptRes = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ tickers: ["CPRT"], refresh: true, previousAsOfDate: "2026-10-01" }),
+    });
+    assert.equal(rerunPromptRes.status, 200);
+    const rerunJson = (await rerunPromptRes.json()) as any;
+    assert.equal(rerunJson.refresh, true);
+    assert.ok(rerunJson.prompt.includes("FRESH DATA REFRESH"));
+    assert.ok(rerunJson.prompt.includes("2026-10-01"));
+
+    // /api/reports exposes tenYearClosurePassed
+    const listRes = (await (await fetch(`${BASE_URL}/api/reports`)).json()) as any;
+    const cprtRep = listRes.reports.find((r: any) => r.symbol === "CPRT");
+    const sndkRep = listRes.reports.find((r: any) => r.symbol === "SNDK");
+    assert.equal(cprtRep.tenYearClosurePassed, true);
+    assert.equal(sndkRep.tenYearClosurePassed, false);
+
+    // /api/compare/prompt excludes stocks that failed the 10-Year Market Closure Test
+    const cmpPromptRes = await fetch(`${BASE_URL}/api/compare/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ reportIds: [id1, id2, idFail], focus: "balanced" }),
+    });
+    assert.equal(cmpPromptRes.status, 200);
+    const cmpPromptJson = (await cmpPromptRes.json()) as any;
+    assert.deepEqual(cmpPromptJson.symbols, ["CPRT", "NFLX"]);
+    assert.deepEqual(cmpPromptJson.excludedSymbols, ["SNDK"]);
+    assert.equal(cmpPromptJson.prompt.includes("FINALIST 3: SNDK"), false);
+
+    // Rejects comparison when fewer than 2 stocks passed the 10Y test
+    const cmpTooFew = await fetch(`${BASE_URL}/api/compare/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ reportIds: [id1, idFail], focus: "balanced" }),
+    });
+    assert.equal(cmpTooFew.status, 400);
 
     const alertsPromptRes = await fetch(`${BASE_URL}/api/compare/alerts-prompt`, {
       method: "POST",

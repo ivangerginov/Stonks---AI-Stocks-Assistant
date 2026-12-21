@@ -1808,18 +1808,20 @@
     /* Saved Deep-Dive Library Cards */
     .library-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(305px, 1fr));
+      gap: 12px;
     }
 
     .lib-card {
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 13px 15px;
+      padding: 14px 15px;
       display: flex;
       flex-direction: column;
       gap: 8px;
+      min-width: 0;
+      overflow: hidden;
       transition: border-color 0.15s ease, transform 0.15s ease;
     }
 
@@ -1830,7 +1832,7 @@
 
     .lib-top {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 8px;
     }
@@ -1838,9 +1840,19 @@
     .lib-actions {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-top: 2px;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+
+    .lib-actions .btn-sm {
+      padding: 6px 10px;
+      font-size: 11.5px;
+    }
+
+    .lib-actions .btn-danger {
+      margin-left: auto;
     }
 
     /* PDF-Style Template v13 Report Viewer (Widescreen + Full Screen Focus) */
@@ -3838,4 +3850,189 @@
       justify-content: space-between;
       gap: 10px;
       flex-wrap: wrap;
+    }
+
+    /* ======================================================
+       STREAMLINED STEP HEADERS, QUEUE FOCUS MODE & LIBRARY
+       ====================================================== */
+    .chrome-btn.chrome-library.active {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      color: var(--emerald-ink);
+    }
+
+    .chrome-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 800;
+      background: var(--emerald-soft);
+      color: var(--emerald-ink);
+    }
+
+    .menu-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 6px 2px 2px;
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+    }
+
+    .menu-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .step-panel-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .step-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      background: var(--emerald-soft);
+      border: 1px solid var(--border-accent);
+      color: var(--emerald-ink);
+      white-space: nowrap;
+    }
+
+    .step-pill.gold {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      color: var(--gold-ink);
+    }
+
+    #view-analyze.queue-focus-mode .subview-desc,
+    #view-analyze.queue-focus-mode #ddStep1Panel,
+    #view-analyze.queue-focus-mode #ddPastePanel,
+    #view-analyze.queue-focus-mode #ddBatchSavedBar,
+    #view-analyze.queue-focus-mode #analyzeHandoff,
+    #view-analyze.queue-focus-mode #analyzeProgressHost {
+      display: none !important;
+    }
+
+    .dd-queue-focus-box {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px 18px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-gold);
+    }
+
+    .dd-queue-focus-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .dd-complete-focus-row {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .library-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .library-search-input {
+      max-width: 260px;
+      min-height: 38px !important;
+      padding: 7px 12px !important;
+      font-size: 13px !important;
+    }
+
+    .lib-top-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .gate10-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1.5px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 750;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .gate10-badge.pass {
+      background: var(--emerald-soft);
+      border: 1px solid var(--border-accent);
+      color: var(--emerald-ink);
+    }
+
+    .gate10-badge.fail {
+      background: var(--danger-soft);
+      border: 1px solid rgba(240, 110, 117, 0.35);
+      color: var(--danger);
+    }
+
+    /* Inline Market Scan Progress Bar (inside Step 1 panel) */
+    .scan-inline-progress {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .scan-inline-progress.visible {
+      display: flex;
+      animation: viewIn 0.18s ease;
+    }
+
+    .scan-inline-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .scan-eta-text {
+      color: var(--ink);
+    }
+
+    .scan-inline-progress.phase-error .scan-eta-text {
+      color: var(--danger);
+    }
+
+    .scan-inline-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
     }

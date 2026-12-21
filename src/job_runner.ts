@@ -75,6 +75,9 @@ export interface ProgressState {
   startedAt: number | null;
   durationMs: number | null;
   exitCode: number | null;
+  scanCurrent?: number;
+  scanTotal?: number;
+  scanStartCurrent?: number;
   metrics: MetricTile[];
   passedCount: number;
   passedCompanies: PassedCompany[];
@@ -110,6 +113,7 @@ export interface ActiveJob {
   stderrLines: string[];
   scanTotal: number;
   scanCurrent: number;
+  scanStartCurrent: number | null;
   scanPassed: number;
   scanErrors: number;
   livePassedCompanies: PassedCompany[];
@@ -317,12 +321,16 @@ export function createJobManager(opts: {
     if (job.action === "screen") {
       if (type === "loaded") {
         job.scanTotal = Number(ev.total || 0);
+        if (job.scanStartCurrent === null) job.scanStartCurrent = 0;
         updateProgress({
           headline: `Scanning ${regionDisplay(job.meta.region)} companies...`,
           detail: job.meta.includeDividends
             ? `Checking ${job.scanTotal} companies (including dividend payers) for high ROIC, Owner Earnings yield, and low debt.`
             : `Checking ${job.scanTotal} companies for high ROIC, Owner Earnings yield, low debt, and zero dividends.`,
           percent: 4,
+          scanCurrent: 0,
+          scanTotal: job.scanTotal,
+          scanStartCurrent: job.scanStartCurrent,
           passedCount: 0,
           passedCompanies: [],
           skippedTickers: [],
@@ -375,6 +383,9 @@ export function createJobManager(opts: {
       if (type === "progress") {
         job.scanCurrent = Number(ev.current || 0);
         job.scanTotal = Number(ev.total || job.scanTotal);
+        if (job.scanStartCurrent === null) {
+          job.scanStartCurrent = job.meta.resume ? Math.max(0, job.scanCurrent - 1) : 0;
+        }
         job.scanPassed = Number(ev.passed || 0);
         job.scanErrors = Number(ev.errors || 0);
         const pct = Math.min(
@@ -385,6 +396,9 @@ export function createJobManager(opts: {
           headline: `Scanning ${regionDisplay(job.meta.region)} companies...`,
           detail: `Evaluated ${job.scanCurrent} of ${job.scanTotal} companies — ${job.scanPassed} ${job.scanPassed === 1 ? "company has" : "companies have"} passed so far.`,
           percent: pct,
+          scanCurrent: job.scanCurrent,
+          scanTotal: job.scanTotal,
+          scanStartCurrent: job.scanStartCurrent,
           passedCount: job.scanPassed,
           passedCompanies: job.livePassedCompanies.slice(),
           skippedTickers: job.skippedTickers.slice(),
@@ -753,6 +767,7 @@ export function createJobManager(opts: {
       stderrLines: [],
       scanTotal: 0,
       scanCurrent: 0,
+      scanStartCurrent: null,
       scanPassed: 0,
       scanErrors: 0,
       livePassedCompanies: [],
@@ -779,6 +794,9 @@ export function createJobManager(opts: {
         startedAt,
         durationMs: null,
         exitCode: null,
+        scanCurrent: 0,
+        scanTotal: 0,
+        scanStartCurrent: meta.resume ? undefined : 0,
         passedCount: 0,
         passedCompanies: [],
         skippedTickers: [],
@@ -813,6 +831,9 @@ export function createJobManager(opts: {
         startedAt,
         durationMs: null,
         exitCode: null,
+        scanCurrent: 0,
+        scanTotal: 0,
+        scanStartCurrent: meta.resume ? undefined : 0,
         passedCount: 0,
         passedCompanies: [],
         skippedTickers: [],
