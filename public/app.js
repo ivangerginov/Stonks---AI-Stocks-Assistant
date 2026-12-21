@@ -19,8 +19,11 @@
         deletingReportId: null,
         deletingComparisonId: null,
         watchlistSort: "default",
+        refreshingLivePrices: false,
         targetDrawerOpen: false,
         shareDrawerOpen: false,
+        restartingForUpdate: false,
+        updateInfo: null,
         shuttingDown: false
       };
 
@@ -282,7 +285,6 @@
       var qaSubmitBtn = document.getElementById("qaSubmitBtn");
       var quickAddHint = document.getElementById("quickAddHint");
       var alertsTbody = document.getElementById("alertsTbody");
-      var refreshAlertsBtn = document.getElementById("refreshAlertsBtn");
       var toastStack = document.getElementById("toastStack");
       var shutdownOverlay = document.getElementById("shutdownOverlay");
 
@@ -353,6 +355,10 @@
 
         if (viewName === "analyze") {
           setTimeout(function () { deepDiveTicker.focus(); }, 50);
+        } else if (viewName === "watchlist") {
+          loadAlerts().then(function () {
+            refreshWatchlistLivePrices(true);
+          });
         }
         syncProgressMount();
       }
@@ -1678,29 +1684,41 @@
         }
       }
 
-      refreshAlertsBtn.addEventListener("click", function () {
-        loadAlerts().then(function () {
-          showToast("Watchlist reloaded", "info");
-        });
-      });
+      async function refreshWatchlistLivePrices(silent) {
+        if (state.refreshingLivePrices) return;
+        if (!state.alerts || state.alerts.length === 0) return;
+        state.refreshingLivePrices = true;
+        if (refreshLivePricesBtn) {
+          refreshLivePricesBtn.disabled = true;
+          refreshLivePricesBtn.textContent = "↻ Updating...";
+        }
+        try {
+          var res = await apiJson("/api/alerts/refresh-prices", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}"
+          });
+          state.alerts = res.alerts || state.alerts;
+          renderAlerts();
+          if (!silent) {
+            showToast("Refreshed live prices for " + (res.refreshedCount || 0) + " stock(s)!");
+          }
+        } catch (err) {
+          if (!silent) {
+            showToast(err.message, "error");
+          }
+        } finally {
+          state.refreshingLivePrices = false;
+          if (refreshLivePricesBtn) {
+            refreshLivePricesBtn.disabled = false;
+            refreshLivePricesBtn.textContent = "↻ Live prices";
+          }
+        }
+      }
 
       if (refreshLivePricesBtn) {
-        refreshLivePricesBtn.addEventListener("click", async function () {
-          refreshLivePricesBtn.disabled = true;
-          try {
-            var res = await apiJson("/api/alerts/refresh-prices", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: "{}"
-            });
-            state.alerts = res.alerts || state.alerts;
-            renderAlerts();
-            showToast("Refreshed live prices for " + (res.refreshedCount || 0) + " stock(s)!");
-          } catch (err) {
-            showToast(err.message, "error");
-          } finally {
-            refreshLivePricesBtn.disabled = false;
-          }
+        refreshLivePricesBtn.addEventListener("click", function () {
+          refreshWatchlistLivePrices(false);
         });
       }
 
@@ -2630,6 +2648,7 @@
         });
 
         eventSource.addEventListener("shutdown", function () {
+          if (state.restartingForUpdate) return;
           state.shuttingDown = true;
           if (eventSource) {
             eventSource.close();
@@ -2652,6 +2671,15 @@
       var exportBackupBtn = document.getElementById("exportBackupBtn");
       var importBackupBtn = document.getElementById("importBackupBtn");
       var importBackupFile = document.getElementById("importBackupFile");
+      var updateNavBtn = document.getElementById("updateNavBtn");
+      var updatesPanel = document.getElementById("updatesPanel");
+      var updateStatusText = document.getElementById("updateStatusText");
+      var updateMetaHint = document.getElementById("updateMetaHint");
+      var checkUpdateBtn = document.getElementById("checkUpdateBtn");
+      var applyUpdateBtn = document.getElementById("applyUpdateBtn");
+      var updateOverlay = document.getElementById("updateOverlay");
+      var updateOverlayTitle = document.getElementById("updateOverlayTitle");
+      var updateOverlayDesc = document.getElementById("updateOverlayDesc");
       var clearCacheBtn = document.getElementById("clearCacheBtn");
       var cacheStatusHint = document.getElementById("cacheStatusHint");
       var setSp1d = document.getElementById("setSp1d");
@@ -4092,6 +4120,161 @@
         });
       }
 
+      // --- In-App Updater (GitHub main branch) ---
+      function renderUpdateInfo(info) {
+        state.updateInfo = info || null;
+        if (!info) return;
+
+        var showBanner = Boolean(info.updateAvailable);
+        if (updateNavBtn) {
+          updateNavBtn.style.display = showBanner ? "inline-flex" : "none";
+          if (showBanner && info.latestMessage) {
+            updateNavBtn.title = "Update available: " + info.latestMessage;
+          }
+        }
+
+        if (updateStatusText) {
+          if (info.updateAvailable) {
+            updateStatusText.textContent =
+              "Update available (" + info.latestShortSha + "): " + (info.latestMessage || "New version on GitHub");
+            updateStatusText.style.color = "var(--gold-ink)";
+          } else {
+            var tag = "v" + (info.currentVersion || "1.0.0") +
+              (info.currentShortSha ? " · " + info.currentShortSha : "");
+            updateStatusText.textContent = "Up to date (" + tag + ")";
+            updateStatusText.style.color = "var(--emerald-ink)";
+          }
+        }
+
+        if (updateMetaHint) {
+          var metaParts = [];
+          if (info.latestDate) metaParts.push("Latest commit: " + formatHumanDate(info.latestDate));
+          if (info.isGitRepo) {
+            metaParts.push("Git repository detected — run git pull (or Update.bat) to update");
+          } else {
+            metaParts.push("Your watchlist, settings, and reports are always preserved.");
+          }
+          updateMetaHint.textContent = metaParts.join(" · ");
+        }
+
+        if (applyUpdateBtn) {
+          applyUpdateBtn.style.display =
+            info.updateAvailable && !info.isGitRepo ? "inline-flex" : "none";
+        }
+      }
+
+      async function checkForUpdates(force, quiet) {
+        if (checkUpdateBtn) checkUpdateBtn.disabled = true;
+        if (!quiet && updateStatusText) {
+          updateStatusText.textContent = "Checking GitHub for updates...";
+          updateStatusText.style.color = "";
+        }
+        try {
+          var info = await apiJson("/api/update/check" + (force ? "?force=1" : ""));
+          renderUpdateInfo(info);
+          if (!quiet) {
+            if (info.updateAvailable) {
+              showToast("Update available (" + info.latestShortSha + "): " + info.latestMessage);
+            } else {
+              showToast("You're on the latest version!");
+            }
+          }
+        } catch (err) {
+          if (quiet) {
+            if (updateStatusText) {
+              updateStatusText.textContent = "Offline — click Check for updates anytime";
+              updateStatusText.style.color = "";
+            }
+          } else {
+            if (updateStatusText) {
+              updateStatusText.textContent = "Could not check for updates: " + err.message;
+              updateStatusText.style.color = "var(--danger)";
+            }
+            showToast("Update check failed: " + err.message, "error");
+          }
+        } finally {
+          if (checkUpdateBtn) checkUpdateBtn.disabled = false;
+        }
+      }
+
+      function pollForRestartAndReload() {
+        var attempts = 0;
+        var maxAttempts = 50; // ~25 seconds
+        var timer = setInterval(async function () {
+          attempts++;
+          try {
+            var res = await fetch("/api/health", { cache: "no-store" });
+            if (res.ok) {
+              clearInterval(timer);
+              window.location.reload();
+              return;
+            }
+          } catch (e) {
+            // server still restarting
+          }
+          if (attempts >= maxAttempts) {
+            clearInterval(timer);
+            if (updateOverlayTitle) updateOverlayTitle.textContent = "Update complete";
+            if (updateOverlayDesc) {
+              updateOverlayDesc.textContent =
+                "Reopen Stonks from your Desktop shortcut or refresh this tab if it doesn't load automatically.";
+            }
+          }
+        }, 500);
+      }
+
+      if (updateNavBtn) {
+        updateNavBtn.addEventListener("click", function () {
+          navigate("settings");
+          if (updatesPanel) {
+            setTimeout(function () {
+              updatesPanel.scrollIntoView({ behavior: "smooth", block: "center" });
+            }, 80);
+          }
+        });
+      }
+
+      if (checkUpdateBtn) {
+        checkUpdateBtn.addEventListener("click", function () {
+          checkForUpdates(true, false);
+        });
+      }
+
+      if (applyUpdateBtn) {
+        applyUpdateBtn.addEventListener("click", async function () {
+          applyUpdateBtn.disabled = true;
+          state.restartingForUpdate = true;
+          if (updateOverlayTitle) updateOverlayTitle.textContent = "Updating Stonks…";
+          if (updateOverlayDesc) {
+            updateOverlayDesc.textContent =
+              "Downloading the latest version and restarting automatically. Your watchlist, settings, and reports are safe.";
+          }
+          if (updateOverlay) updateOverlay.classList.add("visible");
+          try {
+            var res = await apiJson("/api/update/apply", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}"
+            });
+            if (res && res.restarting) {
+              if (updateOverlayTitle) updateOverlayTitle.textContent = "Restarting Stonks…";
+              if (updateOverlayDesc) {
+                updateOverlayDesc.textContent =
+                  "Updated to " + (res.shortSha || "latest") + ". Reloading automatically…";
+              }
+              setTimeout(pollForRestartAndReload, 700);
+            } else {
+              window.location.reload();
+            }
+          } catch (err) {
+            state.restartingForUpdate = false;
+            if (updateOverlay) updateOverlay.classList.remove("visible");
+            applyUpdateBtn.disabled = false;
+            showToast("Update failed: " + err.message, "error");
+          }
+        });
+      }
+
       // --- Init ---
       loadSettings();
       loadLastScanSkipped();
@@ -4100,4 +4283,5 @@
       loadComparisons();
       loadAlerts();
       connectSSE();
+      checkForUpdates(false, true);
     })();

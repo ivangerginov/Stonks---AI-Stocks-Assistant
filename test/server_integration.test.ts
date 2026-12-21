@@ -399,4 +399,27 @@ describe("gui.ts server integration", () => {
     });
     assert.equal(badApplyEmpty.status, 400);
   });
+
+  it("guards /api/update/apply against cross-origin requests and Git repo overwrites", async () => {
+    const badOrigin = await rawHttp(
+      "POST",
+      "/api/update/apply",
+      {
+        Host: `127.0.0.1:${PORT}`,
+        Origin: "https://evil.example",
+        "Content-Type": "application/json",
+      },
+      "{}"
+    );
+    assert.equal(badOrigin.status, 403);
+
+    const gitGuard = await fetch(`${BASE_URL}/api/update/apply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Stonks-Client": "1" },
+      body: "{}",
+    });
+    assert.equal(gitGuard.status, 400);
+    const body = (await gitGuard.json()) as any;
+    assert.match(body.error ?? "", /Git repository/i);
+  });
 });

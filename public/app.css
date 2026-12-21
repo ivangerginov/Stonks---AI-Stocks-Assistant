@@ -201,6 +201,18 @@
       color: var(--danger);
     }
 
+    .chrome-btn.chrome-update {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      color: var(--gold-ink);
+    }
+
+    .chrome-btn.chrome-update:hover {
+      filter: brightness(1.06);
+      border-color: var(--gold);
+      color: var(--gold-ink);
+    }
+
     .chrome-back {
       display: none;
       color: var(--ink);

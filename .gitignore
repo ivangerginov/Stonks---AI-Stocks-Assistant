@@ -6,6 +6,7 @@ settings.json
 alerts.json
 alert_state.json
 scan_checkpoint.json
+.stonks-version.json
 reports/
 
 # Generated prompt files & local Windows shortcuts (contain machine-specific paths)

@@ -3,6 +3,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { URL } from "node:url";
@@ -14,6 +15,7 @@ import {
   HTML_FILE,
   PUBLIC_DIR,
   REPORTS_DIR,
+  ROOT_DIR,
   SKIPPED_REPORT_FILE,
   STAGE2_FILE,
   VALID_REGIONS,
@@ -74,6 +76,7 @@ import {
   getFundamentalsCacheInfo,
 } from "./src/screener_core.ts";
 import { validateLocalRequest } from "./src/security.ts";
+import { applyZipUpdate, checkForUpdates } from "./src/updater.ts";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 3333);
@@ -152,6 +155,7 @@ function readJsonBody(
 }
 
 let isShuttingDown = false;
+let updateInProgress = false;
 const jobs = createJobManager({
   shouldOpen: SHOULD_OPEN,
   onShutdown: () => shutdownServer(),
@@ -300,6 +304,69 @@ const server = createServer(async (req, res) => {
       const body = await readJsonBody(req, 10 * 1024 * 1024);
       const result = importBackupBundle(body, loadSettings());
       sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    // In-App Updater (GitHub main branch)
+    if (method === "GET" && pathname === "/api/update/check") {
+      const force = url.searchParams.get("force") === "1";
+      try {
+        const result = await checkForUpdates({ force });
+        sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 502, {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not check GitHub for updates.",
+        });
+      }
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/update/apply") {
+      if (updateInProgress) {
+        sendJson(res, 409, { error: "An update is already in progress." });
+        return;
+      }
+      if (jobs.hasActiveJob()) {
+        sendJson(res, 409, {
+          error: "Stop the running scan or alert check before updating.",
+        });
+        return;
+      }
+      updateInProgress = true;
+      try {
+        const result = await applyZipUpdate();
+        res.on("finish", () => {
+          try {
+            const helper = spawn(
+              process.execPath,
+              [
+                resolve(ROOT_DIR, "update_cli.ts"),
+                `--wait-pid=${process.pid}`,
+                "--start-gui",
+                `--port=${PORT}`,
+              ],
+              {
+                cwd: ROOT_DIR,
+                detached: true,
+                stdio: "ignore",
+              }
+            );
+            helper.unref();
+          } catch {
+            // user can reopen manually if spawn fails
+          }
+          setTimeout(shutdownServer, 80);
+        });
+        sendJson(res, 200, { ...result, restarting: true });
+      } catch (err) {
+        updateInProgress = false;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isClientGuard = /git repository/i.test(msg);
+        sendJson(res, isClientGuard ? 400 : 502, { error: msg });
+      }
       return;
     }
 

@@ -25,6 +25,10 @@
       </button>
     </div>
     <div class="chrome-right">
+      <button id="updateNavBtn" class="chrome-btn chrome-update" type="button" style="display: none;" title="A newer version of Stonks is available on GitHub">
+        <span aria-hidden="true">↑</span>
+        <span>Update available</span>
+      </button>
       <button id="settingsNavBtn" class="chrome-btn" type="button" title="Configure scanner cutoffs, alert thresholds & sounds">
         <span aria-hidden="true">⚙</span>
         <span>Settings</span>
@@ -542,7 +546,6 @@
               <option value="symbol">Symbol A–Z</option>
             </select>
             <button id="refreshLivePricesBtn" type="button" class="btn btn-ghost btn-sm" title="Fetch latest prices without sending Discord alerts">↻ Live prices</button>
-            <button id="refreshAlertsBtn" type="button" class="btn btn-ghost btn-sm">↻ Reload</button>
             <button id="toggleShareDrawerBtn" type="button" class="btn btn-ghost btn-sm">⇄ Share / Import</button>
             <button id="toggleTargetDrawerBtn" type="button" class="btn btn-gold btn-sm">+ Set target price</button>
           </div>
@@ -1131,6 +1134,21 @@
             </div>
           </div>
         </div>
+
+        <!-- App Updates -->
+        <div id="updatesPanel" class="panel panel-gold">
+          <div class="settings-panel-head">
+            <div>
+              <h3 class="help-section-title">App updates</h3>
+              <div id="updateStatusText" class="setting-hint">Checking GitHub for updates...</div>
+              <div id="updateMetaHint" class="setting-hint" style="margin-top: 2px;">Your watchlist, settings, and reports are always preserved.</div>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button id="checkUpdateBtn" type="button" class="btn btn-ghost btn-sm">↻ Check for updates</button>
+              <button id="applyUpdateBtn" type="button" class="btn btn-gold btn-sm" style="display: none;">↑ Update &amp; restart</button>
+            </div>
+          </div>
+        </div>
       </form>
     </section>
 
@@ -1234,6 +1252,14 @@
 
   <!-- Toast Stack -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Updating / Restarting Overlay -->
+  <div id="updateOverlay" class="shutdown-overlay" role="status" aria-live="polite">
+    <div class="shutdown-card">
+      <h2 id="updateOverlayTitle">Updating Stonks…</h2>
+      <p id="updateOverlayDesc">Downloading the latest version and restarting automatically. Your watchlist, settings, and reports are safe.</p>
+    </div>
+  </div>
 
   <!-- Shutdown Overlay -->
   <div id="shutdownOverlay" class="shutdown-overlay" role="dialog" aria-modal="true">
