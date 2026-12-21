@@ -134,7 +134,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   scanner: {
     minRoicPct: 12.0,
-    minOeYieldPct: 4.0,
+    minOeYieldPct: 3.0,
     maxNetDebtToOe: 3.0,
     min1yRevGrowthPct: 0.0,
     max1yShareChgPct: 2.0,
