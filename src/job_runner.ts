@@ -737,6 +737,9 @@ export function createJobManager(opts: {
       stdio: ["pipe", "pipe", "pipe"],
       env: process.env,
     });
+    if (action !== "screen") {
+      child.stdin?.end();
+    }
 
     const job: ActiveJob = {
       id: nextJobId++,

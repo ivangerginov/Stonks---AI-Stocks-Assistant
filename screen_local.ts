@@ -892,6 +892,7 @@ async function main() {
       // ignore EOF when stdin is unused
     });
     process.stdin.resume();
+    process.stdin.unref();
   }
 
   let delayMs = universe.length > 800 ? 180 : 140;
@@ -1059,6 +1060,11 @@ async function main() {
     }
   }
 
+  if (!process.stdin.isTTY) {
+    process.stdin.pause();
+    process.stdin.unref();
+  }
+
   flushCache();
   clearCheckpoint();
 
@@ -1103,10 +1109,20 @@ async function main() {
   writeFileAtomic(LATEST_STAGE2_PROMPT_FILE, promptText);
 
   if (modeArg === "clipboard") {
-    writeClipboardUtf8(promptText);
-    console.log(
-      `\nDone! Copied ${passed.length} global Stage 1 survivors + Stage 2 prompt to your clipboard.`
-    );
+    try {
+      writeClipboardUtf8(promptText);
+      console.log(
+        `\nDone! Copied ${passed.length} global Stage 1 survivors + Stage 2 prompt to your clipboard.`
+      );
+    } catch (err) {
+      console.error(
+        "Warning: could not copy prompt to clipboard automatically:",
+        err instanceof Error ? err.message : String(err)
+      );
+      console.log(
+        `\nDone! ${passed.length} global Stage 1 survivors ready in Stonks (click Copy prompt & survivors).`
+      );
+    }
     return;
   }
 

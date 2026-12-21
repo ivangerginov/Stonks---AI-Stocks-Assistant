@@ -72,23 +72,31 @@ export function readClipboardUtf8(): string {
           "-Command",
           "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
         ],
-        { encoding: "utf-8", windowsHide: true, maxBuffer: 10 * 1024 * 1024 }
+        {
+          encoding: "utf-8",
+          windowsHide: true,
+          timeout: 8_000,
+          maxBuffer: 10 * 1024 * 1024,
+        }
       );
     }
     if (process.platform === "darwin") {
       return execFileSync("pbpaste", [], {
         encoding: "utf-8",
+        timeout: 8_000,
         maxBuffer: 10 * 1024 * 1024,
       });
     }
     try {
       return execFileSync("wl-paste", ["-n"], {
         encoding: "utf-8",
+        timeout: 8_000,
         maxBuffer: 10 * 1024 * 1024,
       });
     } catch {
       return execFileSync("xclip", ["-o", "-selection", "clipboard"], {
         encoding: "utf-8",
+        timeout: 8_000,
         maxBuffer: 10 * 1024 * 1024,
       });
     }
@@ -113,21 +121,23 @@ export function writeClipboardUtf8(text: string): void {
         input: text,
         encoding: "utf-8",
         windowsHide: true,
+        timeout: 8_000,
         maxBuffer: 10 * 1024 * 1024,
       }
     );
     return;
   }
   if (process.platform === "darwin") {
-    execFileSync("pbcopy", [], { input: text, encoding: "utf-8" });
+    execFileSync("pbcopy", [], { input: text, encoding: "utf-8", timeout: 8_000 });
     return;
   }
   try {
-    execFileSync("wl-copy", [], { input: text, encoding: "utf-8" });
+    execFileSync("wl-copy", [], { input: text, encoding: "utf-8", timeout: 8_000 });
   } catch {
     execFileSync("xclip", ["-selection", "clipboard"], {
       input: text,
       encoding: "utf-8",
+      timeout: 8_000,
     });
   }
 }
