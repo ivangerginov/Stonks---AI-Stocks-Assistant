@@ -2085,8 +2085,8 @@ export function buildComparisonPrompt(
 
   const symbolListStr = symbols.join(", ");
   const outputBudgetRule = strictBrevity
-    ? `- OUTPUT LENGTH BUDGET (CRITICAL — ${count} STOCKS): Keep EVERY text field ultra-concise (<= 14 words per field; exactly 2 short bullets <= 10 words each for "whatYouGain" and "whatYouGiveUp"; 2–3 sentences for "rationale"; 2 "flipTriggers"). In "verdict.allocation", list ONLY stocks receiving >0% allocation (or top 3 if Waiting). Emit compact valid JSON so your full reply finishes well inside your output token limit and NEVER truncates mid-JSON.`
-    : `- OUTPUT LENGTH BUDGET: Keep every text field crisp and high-signal (1 concise sentence per field; 2 concrete bullets each for "whatYouGain" and "whatYouGiveUp") so your full JSON reply completes cleanly without truncation.`;
+    ? `- OUTPUT LENGTH BUDGET (CRITICAL — ${count} STOCKS): Keep EVERY text field ultra-concise (<= 14 words per field; exactly 2 short bullets <= 10 words each for "whatYouGain" and "whatYouGiveUp"; 2–3 sentences for "rationale"; 1–2 crisp sentences for "cashCheck.rationale"; 2 "flipTriggers"). In "verdict.allocation", list ONLY stocks receiving >0% allocation (or top 3 if Waiting). Emit compact valid JSON so your full reply finishes well inside your output token limit and NEVER truncates mid-JSON.`
+    : `- OUTPUT LENGTH BUDGET: Keep every text field crisp and high-signal (1 concise sentence per field; 1–2 sentences for "cashCheck.rationale"; 2 concrete bullets each for "whatYouGain" and "whatYouGiveUp") so your full JSON reply completes cleanly without truncation.`;
 
   const rule4Block = isAllIn
     ? `4. ALL-IN SINGLE-STOCK VERDICT (100% CONCENTRATION + CERTAINTY):
@@ -2144,6 +2144,11 @@ MANDATORY HEAD-TO-HEAD COMPARISON RULES
 
 ${rule4Block}
 
+5. CASH VS. INVEST CHECK (OPPORTUNITY COST — "SHOULD I KEEP MY CASH & DO NOTHING?"):
+   - Answer honestly and directly: **"Should I keep my cash, do nothing, and wait for better opportunities on the market — or is the upside here actually worth deploying capital?"**
+   - Judge the #1 pick's realistic 5-year Base CAGR and margin of safety against the opportunity cost of holding cash and waiting for a fatter pitch (e.g., whether expected return clears a ~10–12%+ hurdle vs. risk-free cash or a broad index without overpaying).
+   - If the expected return is **too slow** or the margin of safety is too thin for the risk, say so plainly (\`"recommendation": "Keep cash & wait"\`, \`"worthTheReturn": "No — too slow"\`) — even when Rule 4 still names the best stock among these finalists.
+
 ================================================================================
 OUTPUT FORMAT (STRICT — RETURN ONLY ONE JSON BLOCK)
 ================================================================================
@@ -2161,6 +2166,11 @@ ${outputBudgetRule}
   "focus": "${chosenFocus.label}",
   "verdict": {
 ${verdictSchemaFields}
+    "cashCheck": {
+      "recommendation": "Deploy now | Wait for target | Keep cash & wait",
+      "worthTheReturn": "Yes | Borderline | No — too slow",
+      "rationale": "1–2 crisp sentences on whether the expected CAGR & margin of safety justify deploying cash now vs. doing nothing and waiting for a better market opportunity."
+    },
     "allocation": [
       { "symbol": "${symbols[0]}", "allocationPct": 100, "role": "${isAllIn ? "100% All-in winner" : "Core winner / Starter / Wait / Pass"}", "timing": "Buy now | Wait for target | Staged DCA" }
     ],

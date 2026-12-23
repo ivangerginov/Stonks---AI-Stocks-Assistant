@@ -5094,6 +5094,36 @@
         return "risk-moderate";
       }
 
+      function cashCheckTone(cc) {
+        if (!cc) return "caution";
+        var rec = String(typeof cc === "string" ? cc : (cc.recommendation || "")).toLowerCase();
+        var worth = String(typeof cc === "string" ? "" : (cc.worthTheReturn || "")).toLowerCase();
+        if (
+          rec.indexOf("keep cash") >= 0 ||
+          rec.indexOf("do nothing") >= 0 ||
+          rec.indexOf("hold cash") >= 0 ||
+          worth.indexOf("too slow") >= 0 ||
+          worth === "no" ||
+          worth.indexOf("no ") === 0 ||
+          worth.indexOf("no—") === 0 ||
+          worth.indexOf("no-") === 0
+        ) {
+          return "wait";
+        }
+        if (
+          rec.indexOf("wait") >= 0 ||
+          rec.indexOf("staged") >= 0 ||
+          rec.indexOf("dca") >= 0 ||
+          worth.indexOf("borderline") >= 0
+        ) {
+          return "caution";
+        }
+        if (rec.indexOf("deploy") >= 0 || rec.indexOf("invest") >= 0 || rec.indexOf("buy") >= 0 || worth.indexOf("yes") === 0) {
+          return "deploy";
+        }
+        return "caution";
+      }
+
       function renderComparisonResult(cmp) {
         compareResultHost.innerHTML = "";
         if (!cmp || !cmp.verdict) {
@@ -5125,6 +5155,17 @@
         if (verd.certaintyPct !== undefined && verd.certaintyPct !== null && Number.isFinite(certNum)) {
           badgeRow.appendChild(
             el("span", "compare-certainty-badge mono", "Certainty: " + Math.round(certNum) + "%")
+          );
+        }
+        var cashCheck = verd.cashCheck && typeof verd.cashCheck === "object"
+          ? verd.cashCheck
+          : (typeof verd.cashCheck === "string" && verd.cashCheck.trim()
+            ? { recommendation: verd.cashCheck.trim(), worthTheReturn: "", rationale: "" }
+            : null);
+        var ccTone = cashCheck ? cashCheckTone(cashCheck) : "";
+        if (cashCheck && cashCheck.recommendation) {
+          badgeRow.appendChild(
+            el("span", "cash-check-badge cash-" + ccTone, "Cash check: " + cashCheck.recommendation)
           );
         }
         if (cmp.focus) badgeRow.appendChild(el("span", "cc-region", cmp.focus));
@@ -5160,6 +5201,25 @@
         topRow.appendChild(left);
         topRow.appendChild(printBtn);
         banner.appendChild(topRow);
+
+        if (cashCheck && (cashCheck.recommendation || cashCheck.worthTheReturn || cashCheck.rationale)) {
+          var ccBox = el("div", "cash-check-box cash-" + ccTone);
+          var ccHead = el("div", "cash-check-head");
+          ccHead.appendChild(el("span", "cash-check-title", "Cash vs. Invest — Should you keep cash & wait?"));
+          var ccPills = el("div", "cash-check-pills");
+          if (cashCheck.recommendation) {
+            ccPills.appendChild(el("span", "cash-check-badge cash-" + ccTone, cashCheck.recommendation));
+          }
+          if (cashCheck.worthTheReturn) {
+            ccPills.appendChild(el("span", "cash-check-worth", "Return worth it: " + cashCheck.worthTheReturn));
+          }
+          ccHead.appendChild(ccPills);
+          ccBox.appendChild(ccHead);
+          if (cashCheck.rationale) {
+            ccBox.appendChild(el("p", "cash-check-rationale", String(cashCheck.rationale)));
+          }
+          banner.appendChild(ccBox);
+        }
 
         if (Array.isArray(verd.allocation) && verd.allocation.length) {
           var strip = el("div", "compare-alloc-strip");

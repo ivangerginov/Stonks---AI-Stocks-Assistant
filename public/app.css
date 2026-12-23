@@ -2519,6 +2519,97 @@
       font-weight: 800;
     }
 
+    .cash-check-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .cash-check-badge.cash-deploy {
+      background: var(--emerald-soft);
+      border: 1px solid var(--border-accent);
+      color: var(--emerald-ink);
+    }
+    .cash-check-badge.cash-caution {
+      background: var(--gold-soft);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-ink);
+    }
+    .cash-check-badge.cash-wait {
+      background: var(--danger-soft);
+      border: 1px solid rgba(240, 110, 117, 0.42);
+      color: var(--danger);
+    }
+
+    .cash-check-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 13px 15px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-left-width: 3px;
+    }
+    .cash-check-box.cash-deploy {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      border-left-color: var(--emerald);
+    }
+    .cash-check-box.cash-caution {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      border-left-color: var(--gold);
+    }
+    .cash-check-box.cash-wait {
+      background: var(--danger-soft);
+      border-color: rgba(240, 110, 117, 0.36);
+      border-left-color: var(--danger);
+    }
+
+    .cash-check-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .cash-check-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      color: var(--ink);
+    }
+
+    .cash-check-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .cash-check-worth {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+    }
+
+    .cash-check-rationale {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ink);
+    }
+
     .compare-alloc-strip {
       display: flex;
       flex-wrap: wrap;

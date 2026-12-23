@@ -325,6 +325,10 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(prompt.includes("OUTPUT LENGTH BUDGET (CRITICAL — 12 STOCKS)"));
     assert.ok(prompt.includes("STK1"));
     assert.ok(prompt.includes("STK12"));
+    assert.ok(prompt.includes('"cashCheck"'));
+    assert.ok(prompt.includes('"worthTheReturn"'));
+    assert.ok(prompt.includes("Keep cash & wait"));
+    assert.ok(prompt.includes("Should I keep my cash"));
 
     const allInPrompt = buildComparisonPrompt(dossiers.slice(0, 3), "allin");
     assert.ok(allInPrompt.includes("All-in single stock"));
@@ -332,6 +336,8 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(allInPrompt.includes('"certaintyRationale"'));
     assert.ok(allInPrompt.includes("100% all-in into ONE stock"));
     assert.ok(allInPrompt.includes("Would Buffett buy this?"));
+    assert.ok(allInPrompt.includes('"cashCheck"'));
+    assert.ok(allInPrompt.includes("No — too slow"));
   });
 
   it("builds a watchlist alerts file prompt using each stock's suggested under-X target price", () => {
