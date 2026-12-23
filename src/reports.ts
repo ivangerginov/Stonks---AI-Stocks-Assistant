@@ -88,6 +88,35 @@ export interface DeepDiveSummary {
   format: "html" | "json";
   savedAt: string;
   tenYearClosurePassed?: boolean | null;
+  wouldBuffettBuy?: "Yes" | "At right price" | "No" | null;
+}
+
+export function parseWouldBuffettBuyFromJson(
+  data: Record<string, any> | null | undefined
+): "Yes" | "At right price" | "No" | null {
+  const gate = data?.verdict?.gates?.wouldBuffettBuy;
+  if (gate === undefined || gate === null) return null;
+  const raw =
+    typeof gate === "object"
+      ? String((gate as Record<string, unknown>).answer ?? "").trim()
+      : String(gate).trim();
+  if (!raw) return null;
+  if (/at\s+right\s+price|right\s+price|if\s+cheaper|watch/i.test(raw)) return "At right price";
+  if (/^yes\b/i.test(raw)) return "Yes";
+  if (/^no\b/i.test(raw)) return "No";
+  return null;
+}
+
+export function parseWouldBuffettBuyFromHtml(
+  html: string
+): "Yes" | "At right price" | "No" | null {
+  const gateMatch = html.match(/Would Buffett Buy This\?[\s\S]{0,600}?<\/div>/i);
+  if (!gateMatch) return null;
+  const text = stripHtmlTags(gateMatch[0]);
+  if (/☑\s*Yes\b/i.test(text)) return "Yes";
+  if (/☑\s*At right price\b/i.test(text)) return "At right price";
+  if (/☑\s*No\b/i.test(text)) return "No";
+  return null;
 }
 
 export function parseTenYearClosureFromJson(
@@ -107,10 +136,10 @@ export function parseTenYearClosureFromJson(
 
 export function parseTenYearClosureFromHtml(html: string): boolean | null {
   const gateMatch =
+    html.match(/10-Year Market Closure Test[\s\S]{0,600}?<\/div>/i) ||
     html.match(
       /<div[^>]*class="[^"]*gate-bm[^"]*"[^>]*>([\s\S]*?)<\/div>/i
-    ) ||
-    html.match(/10-Year Market Closure Test[\s\S]{0,600}?<\/div>/i);
+    );
   if (!gateMatch) return null;
   const text = stripHtmlTags(gateMatch[0]);
   if (/☑\s*Yes\b/i.test(text)) return true;
@@ -452,6 +481,7 @@ export function extractMetadataFromTemplateHtml(
     currency = detectCurrencyCode(snapMap.get("current price / 52w range") ?? "");
   }
   const tenYearClosurePassed = parseTenYearClosureFromHtml(html);
+  const wouldBuffettBuy = parseWouldBuffettBuyFromHtml(html);
 
   return {
     symbol,
@@ -462,6 +492,7 @@ export function extractMetadataFromTemplateHtml(
     targetPrice,
     currency,
     tenYearClosurePassed,
+    wouldBuffettBuy,
   };
 }
 
@@ -640,6 +671,18 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
   const gate10Yes = /^yes\b/i.test(gate10Ans);
   const gate10No = /^no\b/i.test(gate10Ans);
 
+  const gateBuffett = gates.wouldBuffettBuy;
+  const gateBuffettIsObj = gateBuffett && typeof gateBuffett === "object";
+  const gateBuffettAns = gateBuffettIsObj
+    ? String(gateBuffett.answer || "")
+    : String(gateBuffett || "");
+  const gateBuffettNote = gateBuffettIsObj
+    ? String(gateBuffett.note || "")
+    : String(gateBuffett || "—");
+  const gateBuffettPrice = /at\s+right\s+price|right\s+price/i.test(gateBuffettAns);
+  const gateBuffettYes = !gateBuffettPrice && /^yes\b/i.test(gateBuffettAns);
+  const gateBuffettNo = !gateBuffettPrice && /^no\b/i.test(gateBuffettAns);
+
   const gate20 = gates.drop20Sanity;
   const gate20IsObj = gate20 && typeof gate20 === "object";
   const gate20Ans = gate20IsObj ? String(gate20.answer || "") : String(gate20 || "");
@@ -806,6 +849,10 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
       </div>
 
       <div class="gates-stack">
+        <div class="gate-item gate-bm">
+          <span><span class="bm-badge">B&amp;M</span><strong>Would Buffett Buy This?</strong> ${escapeHtml(gateBuffettNote)}</span>
+          <strong>${gateBuffettYes ? "☑" : "☐"} Yes &nbsp;&nbsp; ${gateBuffettPrice ? "☑" : "☐"} At right price &nbsp;&nbsp; ${gateBuffettNo ? "☑" : "☐"} No</strong>
+        </div>
         <div class="gate-item gate-bm">
           <span><span class="bm-badge">B&amp;M</span><strong>10-Year Market Closure Test:</strong> ${escapeHtml(gate10Note)}</span>
           <strong>${gate10Yes ? "☑" : "☐"} Yes &nbsp;&nbsp; ${gate10No ? "☑" : "☐"} No</strong>
@@ -1120,6 +1167,7 @@ export function saveSingleDeepDiveJson(
     format: "json",
     savedAt: stored.savedAt,
     tenYearClosurePassed: parseTenYearClosureFromJson(parsedJson),
+    wouldBuffettBuy: parseWouldBuffettBuyFromJson(parsedJson),
   };
 }
 
@@ -1159,12 +1207,18 @@ export function listDeepDiveReports(): DeepDiveSummary[] {
           meta.tenYearClosurePassed === true || meta.tenYearClosurePassed === false
             ? meta.tenYearClosurePassed
             : null;
-        if (meta.tenYearClosurePassed === undefined) {
+        let wouldBuffettBuy = meta.wouldBuffettBuy ?? null;
+        if (meta.tenYearClosurePassed === undefined || meta.wouldBuffettBuy === undefined) {
           try {
             const html = readFileSync(resolve(REPORTS_DIR, file), "utf-8");
-            tenYearClosurePassed = parseTenYearClosureFromHtml(html);
+            if (meta.tenYearClosurePassed === undefined) {
+              tenYearClosurePassed = parseTenYearClosureFromHtml(html);
+            }
+            if (meta.wouldBuffettBuy === undefined) {
+              wouldBuffettBuy = parseWouldBuffettBuyFromHtml(html);
+            }
           } catch {
-            tenYearClosurePassed = null;
+            // keep defaults
           }
         }
         byId.set(id, {
@@ -1173,6 +1227,7 @@ export function listDeepDiveReports(): DeepDiveSummary[] {
           id,
           format: "html",
           tenYearClosurePassed,
+          wouldBuffettBuy,
         });
       } else {
         const html = readFileSync(resolve(REPORTS_DIR, file), "utf-8");
@@ -1221,6 +1276,7 @@ export function listDeepDiveReports(): DeepDiveSummary[] {
         format: "json",
         savedAt: String(data.savedAt || snap.asOfDate || ""),
         tenYearClosurePassed: parseTenYearClosureFromJson(data),
+        wouldBuffettBuy: parseWouldBuffettBuyFromJson(data),
       });
     } catch {
       // skip invalid file
@@ -1408,6 +1464,10 @@ MANDATORY RESEARCH & CALCULATION RULES
    - Research and complete SECTIONS 2 THROUGH 9 FIRST with verified, current market data (exact exchange, trading currency, split-adjusted prices, and primary-filing dividend/split status).
    - Write a crisp 1–2 sentence "conclusion" for each of Sections 2–9.
    - ONLY AFTER Sections 2–9 are complete, synthesize Section 1 ("verdict") from the evidence without confirmation bias.
+   - "WOULD BUFFETT BUY THIS?" TEST (KEY FACTOR — verdict.gates.wouldBuffettBuy): Explicitly judge whether Warren Buffett would buy this business using his real criteria (simple understandable economics, wide durable moat, honest/rational management, predictable owner earnings, and margin of safety). Answer strictly one of:
+     * "Yes" — Buffett-grade wonderful business trading at a fair or attractive price today.
+     * "At right price" — Wonderful business Buffett would gladly own, but today's valuation lacks margin of safety.
+     * "No" — Buffett would pass ("Too Hard" pile, fragile/eroding moat, cyclical/commodity gamble, excessive SBC/debt, or weak capital allocation/governance).
    - 10-YEAR MARKET CLOSURE TEST (HARD GATE — verdict.gates.tenYearClosure.answer): Must be strictly "Yes" or "No" (never "Maybe", "Conditional", or blank). Answer "Yes" ONLY if you would confidently hold this business untouched if the stock market closed for 10 years — durable moat, predictable decade-long earning power, sound balance sheet, and low disruption or cyclical-collapse risk. Answer "No" for boom-bust cyclicals, commodity peaks, fragile moats, high disruption risk, weak governance, or "Too Hard" pile businesses. ONLY stocks with "Yes" advance to head-to-head comparison.
    - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).${
      isBatch
@@ -1475,6 +1535,7 @@ MANDATORY RESEARCH & CALCULATION RULES
       "Objective trigger 3"
     ],
     "gates": {
+      "wouldBuffettBuy": { "answer": "Yes | At right price | No", "note": "1-sentence Buffett-lens verdict on business quality, moat, management & price" },
       "tenYearClosure": { "answer": "Yes | No", "note": "Brief rationale" },
       "drop20Sanity": { "answer": "Yes | No", "note": "Brief rationale" },
       "macroFearGreed": { "date": "${today}", "score": "00 / 100", "zone": "Ext. Fear | Fear | Neutral | Greed | Ext. Greed", "note": "10Y yield / macro context" }
@@ -1855,8 +1916,17 @@ export function buildCompactComparisonDossier(
   lines.push(
     `Profile: ${clipText(snap.sector, 80) || "—"} | MktCap: ${clipText(snap.marketCap, 40) || "—"} | Price: ${priceTxt} | Multiples: ${clipText(snap.multiplesSummary, 100) || "—"}`
   );
+  const buffettGate = verd.gates?.wouldBuffettBuy;
+  const buffettAns =
+    buffettGate && typeof buffettGate === "object"
+      ? clipText(buffettGate.answer, 24)
+      : clipText(buffettGate, 24);
+  const buffettNote =
+    buffettGate && typeof buffettGate === "object"
+      ? clipText(buffettGate.note, compactLevel === 0 ? 110 : 75)
+      : "";
   lines.push(
-    `Verdict: ${clipText(verd.choice || summary.verdict, 40)} | Regime: ${clipText(verd.regime, 60)} | 10Y Closure: ${clipText(verd.gates?.tenYearClosure?.answer || "Yes", 20)}`
+    `Verdict: ${clipText(verd.choice || summary.verdict, 40)} | Regime: ${clipText(verd.regime, 60)} | 10Y Closure: ${clipText(verd.gates?.tenYearClosure?.answer || "Yes", 20)}${buffettAns ? ` | WouldBuffettBuy: ${buffettAns}${buffettNote ? ` (${buffettNote})` : ""}` : ""}`
   );
   if (verd.synthesis) {
     lines.push(`Synthesis: ${clipText(verd.synthesis, maxStr)}`);
@@ -1979,6 +2049,12 @@ export function buildComparisonPrompt(
   const count = dossiers.length;
   const strictBrevity = count >= 6;
 
+  const isAllIn = focus === "allin" || focus === "portfolio";
+  const allInConfig = {
+    label: "All-in single stock (100% conviction)",
+    instruction:
+      "If you had to go 100% ALL-IN into ONE single stock from this list and hold it for 5–10 years, pick the ONE stock with the highest conviction and state your exact certainty (0–100%) in that choice. Weigh its realistic 5-year upside, downside floor, and permanent-impairment risk against every other finalist — no splitting allowed.",
+  };
   const focusMap: Record<string, { label: string; instruction: string }> = {
     balanced: {
       label: "Balanced (upside + safety)",
@@ -1995,11 +2071,8 @@ export function buildComparisonPrompt(
       instruction:
         "Prioritize downside protection, balance-sheet fortress, earnings predictability, and narrow drawdowns — penalize fragile moats, high leverage, or wide valuation risk even if upside looks tempting.",
     },
-    portfolio: {
-      label: "Concentration vs. split allocation",
-      instruction:
-        "Explicitly test whether concentrating 100% into the single #1 finalist beats splitting capital across 2+ uncorrelated finalists (check sector/macro overlap and risk diversification).",
-    },
+    allin: allInConfig,
+    portfolio: allInConfig,
   };
   const chosenFocus = focusMap[focus] ?? focusMap.balanced;
 
@@ -2007,6 +2080,33 @@ export function buildComparisonPrompt(
   const outputBudgetRule = strictBrevity
     ? `- OUTPUT LENGTH BUDGET (CRITICAL — ${count} STOCKS): Keep EVERY text field ultra-concise (<= 14 words per field; exactly 2 short bullets <= 10 words each for "whatYouGain" and "whatYouGiveUp"; 2–3 sentences for "rationale"; 2 "flipTriggers"). In "verdict.allocation", list ONLY stocks receiving >0% allocation (or top 3 if Waiting). Emit compact valid JSON so your full reply finishes well inside your output token limit and NEVER truncates mid-JSON.`
     : `- OUTPUT LENGTH BUDGET: Keep every text field crisp and high-signal (1 concise sentence per field; 2 concrete bullets each for "whatYouGain" and "whatYouGiveUp") so your full JSON reply completes cleanly without truncation.`;
+
+  const rule4Block = isAllIn
+    ? `4. ALL-IN SINGLE-STOCK VERDICT (100% CONCENTRATION + CERTAINTY):
+   - Answer directly: **"If you were to go 100% all-in into ONE stock, which one would it be and with what certainty?"**
+   - Do NOT split capital. Set \`"decisionType": "All-in single stock"\` and assign \`"allocationPct": 100\` to ONLY the single #1 winner in \`"verdict.allocation"\` (still note whether timing is \`Buy now\`, \`Staged DCA\`, or \`Wait for target\`).
+   - Provide an explicit **Certainty score (\`"certaintyPct"\`: 0–100)** reflecting your conviction that this single pick delivers strong 5-year compounding without permanent capital loss, plus a crisp 1–2 sentence **\`"certaintyRationale"\`** explaining what supports that certainty and the #1 reason it is not 100%.
+   - Clearly synthesize the all-in winner's upside, downside floor, and biggest risk vs. every runner-up.
+   - Give 2 concrete **Flip Triggers**: what specific price drop or business event would make #2 overtake #1.`
+    : `4. DECISIVE FINAL VERDICT & CAPITAL ALLOCATION PLAN:
+   - Decide whether I should pick a **Single winner**, use a **Split allocation** (with exact percentages summing to 100% across the chosen stocks), or **Wait for better prices** on all of them.
+   - Give 2 concrete **Flip Triggers**: what specific price drop or business event would make #2 overtake #1.`;
+
+  const numericFieldsList = isAllIn
+    ? "rank, allocationPct, certaintyPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice"
+    : "rank, allocationPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice";
+
+  const verdictSchemaFields = isAllIn
+    ? `    "decisionType": "All-in single stock",
+    "winnerSymbol": "${symbols[0]}",
+    "certaintyPct": 82,
+    "certaintyRationale": "1–2 sentences explaining why your certainty is this % and the main risk keeping it below 100%.",
+    "headline": "Crisp 1-sentence all-in recommendation naming the single winner, certainty %, upside, and risk.",
+    "rationale": "2–3 sentences synthesizing why going 100% all-in on this stock beats every other finalist on upside, downside floor, risk, and entry timing.",`
+    : `    "decisionType": "Single winner | Split allocation | Wait for better prices",
+    "winnerSymbol": "${symbols[0]}",
+    "headline": "Crisp 1-sentence bottom-line recommendation.",
+    "rationale": "2–3 sentences synthesizing why this choice wins on risk-adjusted upside, quality, and timing vs. the other finalists.",`;
 
   const promptPrefix = `You are an institutional long-term equity allocator helping me decide between ${count} finalist companies (${symbolListStr}) that have already passed quantitative screening, full deep-dive research, and the 10-Year Market Closure Test.
 
@@ -2018,7 +2118,8 @@ Focus rule: ${chosenFocus.instruction}
 MANDATORY HEAD-TO-HEAD COMPARISON RULES
 ================================================================================
 1. GROUND EVERYTHING IN THE COMPACT DEEP-DIVE DOSSIERS BELOW:
-   - Compare every finalist side-by-side using the verified metrics, valuation anchors, target prices, margins of safety, technical timing, moats, balance sheets, and risks provided below.
+   - Compare every finalist side-by-side using the verified metrics, valuation anchors, target prices, margins of safety, technical timing, moats, balance sheets, risks, and **"Would Buffett buy this?"** verdicts provided below.
+   - Weight **"Would Buffett buy this?"** heavily (understandable economics, durable moat, trustworthy capital allocation, predictable owner earnings, and margin of safety) when ranking finalists.
    - Do NOT fence-sit. Rank every finalist from #1 to #${count} with clear reasoning.
 
 2. EXPLICIT UPSIDE & DOWNSIDE RISK MODELING (5-YEAR HORIZON):
@@ -2034,16 +2135,14 @@ MANDATORY HEAD-TO-HEAD COMPARISON RULES
      * What you GIVE UP by picking it over the other finalists (2 concrete opportunity costs / drawbacks)
      * A crisp 1-sentence "Pick this one if..." rule.
 
-4. DECISIVE FINAL VERDICT & CAPITAL ALLOCATION PLAN:
-   - Decide whether I should pick a **Single winner**, use a **Split allocation** (with exact percentages summing to 100% across the chosen stocks), or **Wait for better prices** on all of them.
-   - Give 2 concrete **Flip Triggers**: what specific price drop or business event would make #2 overtake #1.
+${rule4Block}
 
 ================================================================================
 OUTPUT FORMAT (STRICT — RETURN ONLY ONE JSON BLOCK)
 ================================================================================
 Return ONLY a single valid JSON object inside one \`\`\`json code block.
 - Do NOT output prose, markdown tables, or commentary outside the JSON block.
-- Use plain numbers (no "%" or "$") for numeric fields: rank, allocationPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice.
+- Use plain numbers (no "%" or "$") for numeric fields: ${numericFieldsList}.
 - Rank all ${count} finalists from 1 (best) to ${count}.
 ${outputBudgetRule}
 
@@ -2054,12 +2153,9 @@ ${outputBudgetRule}
   "date": "${today}",
   "focus": "${chosenFocus.label}",
   "verdict": {
-    "decisionType": "Single winner | Split allocation | Wait for better prices",
-    "winnerSymbol": "${symbols[0]}",
-    "headline": "Crisp 1-sentence bottom-line recommendation.",
-    "rationale": "2–3 sentences synthesizing why this choice wins on risk-adjusted upside, quality, and timing vs. the other finalists.",
+${verdictSchemaFields}
     "allocation": [
-      { "symbol": "${symbols[0]}", "allocationPct": 100, "role": "Core winner / Starter / Wait / Pass", "timing": "Buy now | Wait for target | Staged DCA" }
+      { "symbol": "${symbols[0]}", "allocationPct": 100, "role": "${isAllIn ? "100% All-in winner" : "Core winner / Starter / Wait / Pass"}", "timing": "Buy now | Wait for target | Staged DCA" }
     ],
     "flipTriggers": [
       "Specific price or fundamental trigger that would flip #2 ahead of #1",

@@ -23,6 +23,8 @@ const {
   parsePassedCompaniesFromPrompt,
   parseTenYearClosureFromHtml,
   parseTenYearClosureFromJson,
+  parseWouldBuffettBuyFromHtml,
+  parseWouldBuffettBuyFromJson,
   renderDeepDiveJsonAsHtml,
   safeFileId,
   sanitizeRawHtmlReport,
@@ -230,6 +232,8 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(single.includes("**CPRT**"));
     assert.ok(single.includes('"type": "stonks_deep_dive"'));
     assert.ok(single.includes("10-YEAR MARKET CLOSURE TEST"));
+    assert.ok(single.includes("WOULD BUFFETT BUY THIS?"));
+    assert.ok(single.includes('"wouldBuffettBuy"'));
     assert.equal(single.includes('"stonks_deep_dive_batch"'), false);
 
     const batch = buildDeepDivePrompt(["adbe", "cprt", "nflx", "ADBE"], "2026-12-21");
@@ -258,14 +262,34 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
 
     const htmlYes = renderDeepDiveJsonAsHtml({
       snapshot: { symbol: "CPRT", company: "Copart", asOfDate: "2026-12-21" },
-      verdict: { choice: "Buy Now", polarity: "buy", gates: { tenYearClosure: { answer: "Yes", note: "Wide moat" } } },
+      verdict: {
+        choice: "Buy Now",
+        polarity: "buy",
+        gates: {
+          wouldBuffettBuy: { answer: "Yes", note: "Toll-booth salvage duopoly at fair price" },
+          tenYearClosure: { answer: "Yes", note: "Wide moat" },
+        },
+      },
     });
     const htmlNo = renderDeepDiveJsonAsHtml({
       snapshot: { symbol: "SNDK", company: "SanDisk", asOfDate: "2026-12-21" },
-      verdict: { choice: "Watchlist", polarity: "watch", gates: { tenYearClosure: { answer: "No", note: "Boom bust" } } },
+      verdict: {
+        choice: "Watchlist",
+        polarity: "watch",
+        gates: {
+          wouldBuffettBuy: { answer: "At right price", note: "Good business if cheaper" },
+          tenYearClosure: { answer: "No", note: "Boom bust" },
+        },
+      },
     });
     assert.equal(parseTenYearClosureFromHtml(htmlYes), true);
     assert.equal(parseTenYearClosureFromHtml(htmlNo), false);
+    assert.equal(parseWouldBuffettBuyFromHtml(htmlYes), "Yes");
+    assert.equal(parseWouldBuffettBuyFromHtml(htmlNo), "At right price");
+    assert.equal(
+      parseWouldBuffettBuyFromJson({ verdict: { gates: { wouldBuffettBuy: { answer: "No", note: "Too hard" } } } }),
+      "No"
+    );
   });
 
   it("keeps comparison prompts strictly under context budget even for many verbose reports", () => {
@@ -301,6 +325,13 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(prompt.includes("OUTPUT LENGTH BUDGET (CRITICAL — 12 STOCKS)"));
     assert.ok(prompt.includes("STK1"));
     assert.ok(prompt.includes("STK12"));
+
+    const allInPrompt = buildComparisonPrompt(dossiers.slice(0, 3), "allin");
+    assert.ok(allInPrompt.includes("All-in single stock"));
+    assert.ok(allInPrompt.includes('"certaintyPct"'));
+    assert.ok(allInPrompt.includes('"certaintyRationale"'));
+    assert.ok(allInPrompt.includes("100% all-in into ONE stock"));
+    assert.ok(allInPrompt.includes("Would Buffett buy this?"));
   });
 
   it("builds a watchlist alerts file prompt using each stock's suggested under-X target price", () => {

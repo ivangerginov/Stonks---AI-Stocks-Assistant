@@ -1250,7 +1250,7 @@
               { key: "balanced", label: "Balanced" },
               { key: "upside", label: "Max 5Y upside" },
               { key: "safety", label: "Lowest risk" },
-              { key: "portfolio", label: "Split vs. single" }
+              { key: "allin", label: "All-in single stock" }
             ].forEach(function (opt) {
               var b = el("button", "pill-opt" + (compareState.focus === opt.key ? " active" : ""), opt.label);
               b.type = "button";
@@ -4690,6 +4690,13 @@
           } else if (item.tenYearClosurePassed === false) {
             topLeft.appendChild(el("span", "gate10-badge fail", "✕ 10Y Fail"));
           }
+          if (item.wouldBuffettBuy === "Yes") {
+            topLeft.appendChild(el("span", "gate10-badge pass", "Buffett: Yes"));
+          } else if (item.wouldBuffettBuy === "At right price") {
+            topLeft.appendChild(el("span", "gate10-badge price", "Buffett: Right price"));
+          } else if (item.wouldBuffettBuy === "No") {
+            topLeft.appendChild(el("span", "gate10-badge fail", "Buffett: No"));
+          }
           var vp = el("span", "verdict-pill " + (item.polarity || "watch"), item.verdict || "Review");
           top.appendChild(topLeft);
           top.appendChild(vp);
@@ -5102,6 +5109,12 @@
         badgeRow.appendChild(
           el("span", "compare-winner-badge", winSym ? "★ " + decLabel + ": " + winSym : "★ " + decLabel)
         );
+        var certNum = Number(verd.certaintyPct);
+        if (verd.certaintyPct !== undefined && verd.certaintyPct !== null && Number.isFinite(certNum)) {
+          badgeRow.appendChild(
+            el("span", "compare-certainty-badge mono", "Certainty: " + Math.round(certNum) + "%")
+          );
+        }
         if (cmp.focus) badgeRow.appendChild(el("span", "cc-region", cmp.focus));
         if (cmp.date) badgeRow.appendChild(el("span", "setting-hint", formatHumanDate(cmp.date)));
         left.appendChild(badgeRow);
@@ -5115,6 +5128,18 @@
           rat.style.fontSize = "13.5px";
           rat.style.color = "var(--ink)";
           left.appendChild(rat);
+        }
+
+        if (verd.certaintyRationale) {
+          var certStrip = el("div", "pick-if-strip");
+          var certPrefix =
+            verd.certaintyPct !== undefined && verd.certaintyPct !== null && Number.isFinite(certNum)
+              ? "All-in certainty (" + Math.round(certNum) + "%): "
+              : "Conviction note: ";
+          var certStrong = el("strong", null, certPrefix);
+          certStrip.appendChild(certStrong);
+          certStrip.appendChild(document.createTextNode(String(verd.certaintyRationale)));
+          left.appendChild(certStrip);
         }
 
         var printBtn = el("button", "btn btn-ghost btn-sm no-print", "Print / save PDF");

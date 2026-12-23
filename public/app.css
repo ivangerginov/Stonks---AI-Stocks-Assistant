@@ -2506,6 +2506,19 @@
       font-weight: 800;
     }
 
+    .compare-certainty-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--gold-soft);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-ink);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
     .compare-alloc-strip {
       display: flex;
       flex-wrap: wrap;
@@ -3990,6 +4003,12 @@
       background: var(--emerald-soft);
       border: 1px solid var(--border-accent);
       color: var(--emerald-ink);
+    }
+
+    .gate10-badge.price {
+      background: var(--gold-soft);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-ink);
     }
 
     .gate10-badge.fail {

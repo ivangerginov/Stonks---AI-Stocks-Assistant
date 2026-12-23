@@ -475,6 +475,7 @@ describe("region filtering, stage 2 prompt, and fundamentals cache", () => {
     assert.match(prompt, /\[SA \| TTM as of 2026-09-30 \| Reinvestor\]/);
     assert.match(prompt, /1 standard, 1 Reinvestor/);
     assert.match(prompt, /value-creating growth CapEx/i);
+    assert.match(prompt, /Would Buffett buy this\?/i);
     assert.match(prompt, /stonks_stage2/);
   });
 
