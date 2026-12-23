@@ -579,13 +579,21 @@ describe("gui.ts server integration", () => {
     });
     assert.equal(badDdPrompt.status, 400);
 
-    // Compare -> Watchlist alerts file prompt endpoint & 10-Year Market Closure Test filter
+    // Compare -> Watchlist alerts file prompt endpoint & 10-Year Market Closure + Buffett gate filter
     const saveReport = async (
       symbol: string,
       company: string,
       targetPrice: number,
-      tenYearAnswer?: "Yes" | "No"
+      tenYearAnswer?: "Yes" | "No",
+      buffettAnswer?: "Yes" | "At right price" | "No"
     ) => {
+      const gates: Record<string, unknown> = {};
+      if (tenYearAnswer) {
+        gates.tenYearClosure = { answer: tenYearAnswer, note: "Test rationale" };
+      }
+      if (buffettAnswer) {
+        gates.wouldBuffettBuy = { answer: buffettAnswer, note: "Buffett test rationale" };
+      }
       const r = await fetch(`${BASE_URL}/api/reports`, {
         method: "POST",
         headers,
@@ -595,9 +603,7 @@ describe("gui.ts server integration", () => {
             verdict: {
               choice: "Watchlist",
               polarity: "watch",
-              ...(tenYearAnswer
-                ? { gates: { tenYearClosure: { answer: tenYearAnswer, note: "Test rationale" } } }
-                : {}),
+              ...(Object.keys(gates).length ? { gates } : {}),
             },
             valuation: { targetPrice, fairValueAnchor: targetPrice + 15, discountPct: 15 },
           }),
@@ -607,9 +613,10 @@ describe("gui.ts server integration", () => {
       return ((await r.json()) as any).id as string;
     };
 
-    const id1 = await saveReport("CPRT", "Copart, Inc.", 35, "Yes");
-    const id2 = await saveReport("NFLX", "Netflix, Inc.", 58.5, "Yes");
-    const idFail = await saveReport("SNDK", "SanDisk", 80, "No");
+    const id1 = await saveReport("CPRT", "Copart, Inc.", 35, "Yes", "Yes");
+    const id2 = await saveReport("NFLX", "Netflix, Inc.", 58.5, "Yes", "At right price");
+    const idFail10y = await saveReport("SNDK", "SanDisk", 80, "No", "No");
+    const idFailBuffett = await saveReport("XYZ", "Hyped Corp", 50, "Yes", "No");
 
     // Re-run prompt with refresh flag
     const rerunPromptRes = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
@@ -623,30 +630,35 @@ describe("gui.ts server integration", () => {
     assert.ok(rerunJson.prompt.includes("FRESH DATA REFRESH"));
     assert.ok(rerunJson.prompt.includes("2026-10-01"));
 
-    // /api/reports exposes tenYearClosurePassed
+    // /api/reports exposes tenYearClosurePassed & wouldBuffettBuy
     const listRes = (await (await fetch(`${BASE_URL}/api/reports`)).json()) as any;
     const cprtRep = listRes.reports.find((r: any) => r.symbol === "CPRT");
     const sndkRep = listRes.reports.find((r: any) => r.symbol === "SNDK");
+    const xyzRep = listRes.reports.find((r: any) => r.symbol === "XYZ");
     assert.equal(cprtRep.tenYearClosurePassed, true);
+    assert.equal(cprtRep.wouldBuffettBuy, "Yes");
     assert.equal(sndkRep.tenYearClosurePassed, false);
+    assert.equal(xyzRep.tenYearClosurePassed, true);
+    assert.equal(xyzRep.wouldBuffettBuy, "No");
 
-    // /api/compare/prompt excludes stocks that failed the 10-Year Market Closure Test
+    // /api/compare/prompt excludes stocks failing 10Y test OR Would Buffett buy = No
     const cmpPromptRes = await fetch(`${BASE_URL}/api/compare/prompt`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ reportIds: [id1, id2, idFail], focus: "balanced" }),
+      body: JSON.stringify({ reportIds: [id1, id2, idFail10y, idFailBuffett], focus: "balanced" }),
     });
     assert.equal(cmpPromptRes.status, 200);
     const cmpPromptJson = (await cmpPromptRes.json()) as any;
     assert.deepEqual(cmpPromptJson.symbols, ["CPRT", "NFLX"]);
-    assert.deepEqual(cmpPromptJson.excludedSymbols, ["SNDK"]);
+    assert.deepEqual(cmpPromptJson.excludedSymbols, ["SNDK", "XYZ"]);
     assert.equal(cmpPromptJson.prompt.includes("FINALIST 3: SNDK"), false);
+    assert.equal(cmpPromptJson.prompt.includes("XYZ"), false);
 
-    // Rejects comparison when fewer than 2 stocks passed the 10Y test
+    // Rejects comparison when fewer than 2 stocks pass both gates
     const cmpTooFew = await fetch(`${BASE_URL}/api/compare/prompt`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ reportIds: [id1, idFail], focus: "balanced" }),
+      body: JSON.stringify({ reportIds: [id1, idFailBuffett], focus: "balanced" }),
     });
     assert.equal(cmpTooFew.status, 400);
 

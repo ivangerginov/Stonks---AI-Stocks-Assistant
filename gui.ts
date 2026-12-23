@@ -63,6 +63,7 @@ import {
   extractHtmlDocumentFromAiText,
   extractJsonObjectFromAiText,
   importBackupBundle,
+  isEligibleForComparison,
   isValidComparisonId,
   isValidReportId,
   listComparisons,
@@ -800,11 +801,11 @@ const server = createServer(async (req, res) => {
       const loadedDossiers = uniqueIds
         .map((id) => loadComparisonDossier(id))
         .filter((d): d is NonNullable<typeof d> => d !== null);
-      const eligibleDossiers = loadedDossiers.filter(
-        (d) => d.summary.tenYearClosurePassed === true
+      const eligibleDossiers = loadedDossiers.filter((d) =>
+        isEligibleForComparison(d.summary)
       );
       const excludedSymbols = loadedDossiers
-        .filter((d) => d.summary.tenYearClosurePassed !== true)
+        .filter((d) => !isEligibleForComparison(d.summary))
         .map((d) => d.summary.symbol);
 
       if (eligibleDossiers.length < 2) {
@@ -812,7 +813,7 @@ const server = createServer(async (req, res) => {
           error:
             loadedDossiers.length < 2
               ? "Could not load at least 2 selected deep-dive reports."
-              : "At least 2 stocks that passed the 10-Year Market Closure Test are required to compare.",
+              : 'At least 2 stocks that passed the 10-Year Market Closure Test and did not fail "Would Buffett buy this?" are required to compare.',
           excludedSymbols,
         });
         return;

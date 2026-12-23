@@ -628,7 +628,11 @@
           backBtnLabel.textContent = "← Back to live pulse";
         } else if (viewName === "report") {
           backBtnLabel.textContent =
-            state.reportReturnView === "library" ? "← Back to library" : "← Back to deep-dive";
+            state.reportReturnView === "library"
+              ? "← Back to library"
+              : state.reportReturnView === "compare"
+              ? "← Back to comparison"
+              : "← Back to deep-dive";
         } else if (viewName === "library") {
           backBtnLabel.textContent =
             state.libraryReturnView === "menu" ? "← Main menu" : "← Back";
@@ -1155,13 +1159,21 @@
 
       var analyzeView = document.getElementById("view-analyze");
 
+      function isReportEligibleForCompare(item) {
+        return Boolean(
+          item &&
+          item.tenYearClosurePassed === true &&
+          item.wouldBuffettBuy !== "No"
+        );
+      }
+
       function getEligibleIdsFromSavedList(idList) {
         var byId = {};
         (savedReportsCache || []).forEach(function (r) {
           byId[r.id] = r;
         });
         return (idList || []).filter(function (id) {
-          return Boolean(byId[id] && byId[id].tenYearClosurePassed === true);
+          return isReportEligibleForCompare(byId[id]);
         });
       }
 
@@ -1222,10 +1234,10 @@
               "p",
               "prog-detail",
               eligibleIds.length >= 2
-                ? "Only stocks that passed the 10-Year Market Closure Test move forward. Copy the comparison prompt below, paste it into Gemini, then paste Gemini's reply to see your final verdict."
+                ? 'Only stocks that passed the 10-Year Market Closure Test and did not fail "Would Buffett buy this?" move forward. Copy the comparison prompt below, paste it into Gemini, then paste Gemini\'s reply to see your final verdict.'
                 : eligibleIds.length === 1
-                ? "Only 1 stock from these batches passed the 10-Year Market Closure Test (at least 2 are needed to compare)."
-                : "No stocks from these batches passed the 10-Year Market Closure Test."
+                ? 'Only 1 stock from these batches passed both the 10-Year Market Closure Test and the "Would Buffett buy this?" gate (at least 2 are needed to compare).'
+                : 'No stocks from these batches passed both the 10-Year Market Closure Test and the "Would Buffett buy this?" gate.'
             )
           );
 
@@ -4468,7 +4480,12 @@
         activeReportSummary = summary || null;
         if (!summary || !summary.id) return;
         if (state.view !== "report") {
-          state.reportReturnView = state.view === "library" ? "library" : "analyze";
+          state.reportReturnView =
+            state.view === "library"
+              ? "library"
+              : state.view === "compare"
+              ? "compare"
+              : "analyze";
         }
 
         rvSymbol.textContent = summary.symbol || "";
@@ -4502,9 +4519,7 @@
       var libraryRefreshState = null;
 
       function getEligibleCompareReports() {
-        return savedReportsCache.filter(function (item) {
-          return item.tenYearClosurePassed === true;
-        });
+        return savedReportsCache.filter(isReportEligibleForCompare);
       }
 
       function hideLibraryRefreshBar() {
@@ -4792,9 +4807,7 @@
           ddTextarea.value = "";
           var summaries = Array.isArray(res.summaries) ? res.summaries : (res.summary ? [res.summary] : []);
           if (summaries.length > 1) {
-            var eligibleSaved = summaries.filter(function (s) {
-              return s.tenYearClosurePassed === true;
-            });
+            var eligibleSaved = summaries.filter(isReportEligibleForCompare);
             lastBatchSavedIds = eligibleSaved.map(function (s) { return s.id; });
             var syms = summaries.map(function (s) { return s.symbol; }).join(", ");
             ddBatchSavedText.textContent =
@@ -4921,10 +4934,10 @@
         if (compareEligibilityNote) {
           compareEligibilityNote.textContent =
             excludedCount > 0
-              ? "Only stocks that passed the 10-Year Market Closure Test appear here (" +
+              ? 'Only stocks passing the 10-Year Market Closure Test & "Would Buffett buy this?" gate appear here (' +
                 excludedCount + (excludedCount === 1 ? " other report" : " other reports") +
                 " excluded — view all in Research library)."
-              : "Only stocks that passed the 10-Year Market Closure Test appear here.";
+              : 'Only stocks passing the 10-Year Market Closure Test & "Would Buffett buy this?" gate appear here.';
         }
 
         // Prune deleted or ineligible IDs
@@ -5199,26 +5212,40 @@
           if (r.company) hLeft.appendChild(el("div", "cc-name", r.company));
           if (r.bestFor) hLeft.appendChild(el("div", "setting-hint", "Best for: " + r.bestFor));
 
-          var hRight = el("div");
-          hRight.style.display = "flex";
-          hRight.style.flexDirection = "column";
-          hRight.style.alignItems = "flex-end";
-          hRight.style.gap = "6px";
+          var hRight = el("div", "rank-head-right");
           if (r.riskLevel) {
             hRight.appendChild(el("span", "risk-badge " + riskClass(r.riskLevel), r.riskLevel + " risk"));
           }
           var tNum = Number(r.targetPrice);
           if (r.symbol) {
+            var symUpper = String(r.symbol).trim().toUpperCase();
+            var matchedReport = savedReportsCache.find(function (rep) {
+              return String(rep.symbol || "").trim().toUpperCase() === symUpper;
+            });
+            var cardBtns = el("div", "rank-head-actions no-print");
+
+            if (matchedReport) {
+              var openDdBtn = el("button", "btn btn-primary btn-sm", "Open deep-dive →");
+              openDdBtn.type = "button";
+              openDdBtn.title = "Open the full deep-dive worksheet for " + symUpper;
+              openDdBtn.addEventListener("click", (function (reportToOpen) {
+                return function () {
+                  openReportViewer(reportToOpen);
+                };
+              })(matchedReport));
+              cardBtns.appendChild(openDdBtn);
+            }
+
             var setBtn = el(
               "button",
-              "btn btn-gold btn-sm no-print",
+              "btn btn-gold btn-sm",
               Number.isFinite(tNum) && tNum > 0
                 ? "★ Set target (" + tNum + (r.currency ? " " + r.currency : "") + ")"
                 : "★ Set target"
             );
             setBtn.type = "button";
             setBtn.addEventListener("click", function () {
-              qaSymbol.value = String(r.symbol).toUpperCase();
+              qaSymbol.value = symUpper;
               if (Number.isFinite(tNum) && tNum > 0) qaTarget.value = String(tNum);
               qaDirection.value = "below";
               qaLabel.value = r.company || r.symbol;
@@ -5228,7 +5255,8 @@
               setTargetDrawer(true);
               setTimeout(function () { qaTarget.focus(); }, 60);
             });
-            hRight.appendChild(setBtn);
+            cardBtns.appendChild(setBtn);
+            hRight.appendChild(cardBtns);
           }
 
           head.appendChild(hLeft);

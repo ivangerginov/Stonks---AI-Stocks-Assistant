@@ -107,6 +107,13 @@ export function parseWouldBuffettBuyFromJson(
   return null;
 }
 
+export function isEligibleForComparison(summary: DeepDiveSummary): boolean {
+  return (
+    summary.tenYearClosurePassed === true &&
+    summary.wouldBuffettBuy !== "No"
+  );
+}
+
 export function parseWouldBuffettBuyFromHtml(
   html: string
 ): "Yes" | "At right price" | "No" | null {
@@ -1464,11 +1471,11 @@ MANDATORY RESEARCH & CALCULATION RULES
    - Research and complete SECTIONS 2 THROUGH 9 FIRST with verified, current market data (exact exchange, trading currency, split-adjusted prices, and primary-filing dividend/split status).
    - Write a crisp 1–2 sentence "conclusion" for each of Sections 2–9.
    - ONLY AFTER Sections 2–9 are complete, synthesize Section 1 ("verdict") from the evidence without confirmation bias.
-   - "WOULD BUFFETT BUY THIS?" TEST (KEY FACTOR — verdict.gates.wouldBuffettBuy): Explicitly judge whether Warren Buffett would buy this business using his real criteria (simple understandable economics, wide durable moat, honest/rational management, predictable owner earnings, and margin of safety). Answer strictly one of:
+   - "WOULD BUFFETT BUY THIS?" TEST (HARD GATE — verdict.gates.wouldBuffettBuy): Explicitly judge whether Warren Buffett would buy this business using his real criteria (simple understandable economics, wide durable moat, honest/rational management, predictable owner earnings, and margin of safety). Answer strictly one of:
      * "Yes" — Buffett-grade wonderful business trading at a fair or attractive price today.
      * "At right price" — Wonderful business Buffett would gladly own, but today's valuation lacks margin of safety.
-     * "No" — Buffett would pass ("Too Hard" pile, fragile/eroding moat, cyclical/commodity gamble, excessive SBC/debt, or weak capital allocation/governance).
-   - 10-YEAR MARKET CLOSURE TEST (HARD GATE — verdict.gates.tenYearClosure.answer): Must be strictly "Yes" or "No" (never "Maybe", "Conditional", or blank). Answer "Yes" ONLY if you would confidently hold this business untouched if the stock market closed for 10 years — durable moat, predictable decade-long earning power, sound balance sheet, and low disruption or cyclical-collapse risk. Answer "No" for boom-bust cyclicals, commodity peaks, fragile moats, high disruption risk, weak governance, or "Too Hard" pile businesses. ONLY stocks with "Yes" advance to head-to-head comparison.
+     * "No" — Buffett would pass ("Too Hard" pile, fragile/eroding moat, cyclical/commodity gamble, excessive SBC/debt, or weak capital allocation/governance). Stocks answering "No" do NOT advance forward to head-to-head stock comparison.
+   - 10-YEAR MARKET CLOSURE TEST (HARD GATE — verdict.gates.tenYearClosure.answer): Must be strictly "Yes" or "No" (never "Maybe", "Conditional", or blank). Answer "Yes" ONLY if you would confidently hold this business untouched if the stock market closed for 10 years — durable moat, predictable decade-long earning power, sound balance sheet, and low disruption or cyclical-collapse risk. Answer "No" for boom-bust cyclicals, commodity peaks, fragile moats, high disruption risk, weak governance, or "Too Hard" pile businesses. ONLY stocks with 10-Year Market Closure Test = "Yes" AND "Would Buffett buy this?" ≠ "No" advance to head-to-head comparison.
    - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).${
      isBatch
        ? `\n   - Give EVERY company the exact same full institutional depth — NEVER abbreviate, summarize, skip fields, or write "similar to above" for later companies.`
@@ -2108,7 +2115,7 @@ export function buildComparisonPrompt(
     "headline": "Crisp 1-sentence bottom-line recommendation.",
     "rationale": "2–3 sentences synthesizing why this choice wins on risk-adjusted upside, quality, and timing vs. the other finalists.",`;
 
-  const promptPrefix = `You are an institutional long-term equity allocator helping me decide between ${count} finalist companies (${symbolListStr}) that have already passed quantitative screening, full deep-dive research, and the 10-Year Market Closure Test.
+  const promptPrefix = `You are an institutional long-term equity allocator helping me decide between ${count} finalist companies (${symbolListStr}) that have already passed quantitative screening, full deep-dive research, the 10-Year Market Closure Test, and the "Would Buffett buy this?" gate.
 
 Date: ${today}
 Decision focus: ${chosenFocus.label}
