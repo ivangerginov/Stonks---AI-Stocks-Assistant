@@ -25,22 +25,12 @@
       </button>
     </div>
     <div class="chrome-right">
-      <button id="libraryNavBtn" class="chrome-btn chrome-library" type="button" title="Open your saved deep-dive research library">
-        <span aria-hidden="true">▤</span>
-        <span>Research library</span>
-        <span id="libraryNavCount" class="chrome-count mono">0</span>
-      </button>
       <button id="updateNavBtn" class="chrome-btn chrome-update" type="button" style="display: none;" title="A newer version of Stonks is available on GitHub">
         <span aria-hidden="true">↑</span>
         <span>Update available</span>
       </button>
-      <button id="settingsNavBtn" class="chrome-btn" type="button" title="Configure scanner cutoffs, alert thresholds & sounds">
+      <button id="settingsNavBtn" class="chrome-btn chrome-icon-btn" type="button" aria-label="Settings" title="Settings">
         <span aria-hidden="true">⚙</span>
-        <span>Settings</span>
-      </button>
-      <button id="themeToggle" class="chrome-btn" type="button" title="Toggle dark / light mode">
-        <span id="themeIcon" aria-hidden="true">☀</span>
-        <span id="themeLabel">Light</span>
       </button>
     </div>
   </header>
@@ -52,14 +42,7 @@
     <section id="view-menu" class="view active" aria-label="Main menu">
       <div class="menu-hub">
         <div class="menu-hero">
-          <div class="hero-emblem" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-              <path d="M4 17.5L9.5 11.5L13.5 14.5L20 6.5" stroke="#f8d585" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M15.5 6.5H20V11" stroke="#f8d585" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
           <h1 class="hero-title">STONKS</h1>
-          <p class="hero-sub">Choose what you want to do</p>
         </div>
 
         <nav class="menu-list" aria-label="Workflow menu">
@@ -1121,6 +1104,20 @@
           <div style="display: flex; gap: 8px; align-items: center;">
             <button id="resetAllSettingsBtn" type="button" class="btn btn-ghost btn-sm">Reset all to defaults</button>
             <button type="submit" class="btn btn-primary btn-sm">Save settings</button>
+          </div>
+        </div>
+
+        <!-- Appearance (Dark / Light Mode) -->
+        <div class="panel settings-appearance-panel">
+          <div class="settings-panel-head">
+            <div>
+              <h3 class="help-section-title">Appearance</h3>
+              <span class="setting-hint">Choose between dark and light mode</span>
+            </div>
+            <div class="pill-group" id="themeModeGroup" role="group" aria-label="Color theme">
+              <button type="button" class="pill-opt active" data-theme-opt="dark">☾ Dark</button>
+              <button type="button" class="pill-opt" data-theme-opt="light">☀ Light</button>
+            </div>
           </div>
         </div>
 

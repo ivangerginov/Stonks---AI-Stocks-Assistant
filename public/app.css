@@ -267,7 +267,7 @@
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 28px;
+      gap: 18px;
     }
 
     .menu-hero {
@@ -3884,6 +3884,25 @@
     /* ======================================================
        STREAMLINED STEP HEADERS, QUEUE FOCUS MODE & LIBRARY
        ====================================================== */
+    .chrome-btn.chrome-icon-btn {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      justify-content: center;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .chrome-btn.chrome-icon-btn.active {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      color: var(--emerald-ink);
+    }
+
+    .settings-appearance-panel {
+      padding: 15px 20px;
+    }
+
     .chrome-btn.chrome-library.active {
       background: var(--emerald-soft);
       border-color: var(--border-accent);

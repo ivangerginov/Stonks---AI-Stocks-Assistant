@@ -41,12 +41,8 @@
       var root = document.documentElement;
       var backBtn = document.getElementById("backBtn");
       var backBtnLabel = document.getElementById("backBtnLabel");
-      var libraryNavBtn = document.getElementById("libraryNavBtn");
-      var libraryNavCount = document.getElementById("libraryNavCount");
       var settingsNavBtn = document.getElementById("settingsNavBtn");
-      var themeToggle = document.getElementById("themeToggle");
-      var themeIcon = document.getElementById("themeIcon");
-      var themeLabel = document.getElementById("themeLabel");
+      var themeModeGroup = document.getElementById("themeModeGroup");
 
       var menuWatchlistBadge = document.getElementById("menuWatchlistBadge");
       var menuLibraryBadge = document.getElementById("menuLibraryBadge");
@@ -564,14 +560,17 @@
       var shutdownOverlay = document.getElementById("shutdownOverlay");
 
       // --- Theme ---
-      function syncThemeButton() {
+      function syncThemeControls() {
         var isLight = root.getAttribute("data-theme") === "light";
-        themeIcon.textContent = isLight ? "☾" : "☀";
-        themeLabel.textContent = isLight ? "Dark" : "Light";
+        if (themeModeGroup) {
+          themeModeGroup.querySelectorAll("button[data-theme-opt]").forEach(function (b) {
+            var opt = b.getAttribute("data-theme-opt");
+            b.classList.toggle("active", isLight ? opt === "light" : opt === "dark");
+          });
+        }
       }
 
-      themeToggle.addEventListener("click", function () {
-        var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+      function applyTheme(next) {
         if (next === "light") {
           root.setAttribute("data-theme", "light");
         } else {
@@ -580,10 +579,23 @@
         try {
           localStorage.setItem("stonks-gui-theme", next);
         } catch (e) {}
-        syncThemeButton();
+        syncThemeControls();
         syncReportIframeTheme();
-      });
-      syncThemeButton();
+      }
+
+      function toggleTheme() {
+        var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+        applyTheme(next);
+      }
+
+      if (themeModeGroup) {
+        themeModeGroup.addEventListener("click", function (e) {
+          var btn = e.target.closest("button[data-theme-opt]");
+          if (!btn) return;
+          applyTheme(btn.getAttribute("data-theme-opt") === "light" ? "light" : "dark");
+        });
+      }
+      syncThemeControls();
 
       // --- Navigation ---
       function actionToView(action) {
@@ -615,8 +627,8 @@
         }
         document.body.classList.toggle("view-is-report", viewName === "report");
         document.body.classList.toggle("view-is-compare", viewName === "compare");
-        if (libraryNavBtn) {
-          libraryNavBtn.classList.toggle("active", viewName === "library");
+        if (settingsNavBtn) {
+          settingsNavBtn.classList.toggle("active", viewName === "settings");
         }
         document.querySelectorAll(".view").forEach(function (el) {
           el.classList.toggle("active", el.id === "view-" + viewName);
@@ -668,16 +680,6 @@
         }
         syncProgressMount();
         syncSavedScanVisibility();
-      }
-
-      if (libraryNavBtn) {
-        libraryNavBtn.addEventListener("click", function () {
-          if (state.view === "library") {
-            navigate(getParentView("library"));
-          } else {
-            navigate("library");
-          }
-        });
       }
 
       settingsNavBtn.addEventListener("click", function () {
@@ -4402,7 +4404,7 @@
             if (iframeThemeBtn && !iframeThemeBtn.dataset.boundByParent) {
               iframeThemeBtn.dataset.boundByParent = "1";
               iframeThemeBtn.addEventListener("click", function () {
-                themeToggle.click();
+                toggleTheme();
               });
             }
           }
@@ -4632,9 +4634,6 @@
           return item.tenYearClosurePassed === false;
         }).length;
 
-        if (libraryNavCount) {
-          libraryNavCount.textContent = String(savedReportsCache.length);
-        }
         if (menuLibraryBadge) {
           menuLibraryBadge.textContent =
             savedReportsCache.length + (savedReportsCache.length === 1 ? " report" : " reports");
