@@ -234,6 +234,12 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(single.includes("10-YEAR MARKET CLOSURE TEST"));
     assert.ok(single.includes("WOULD BUFFETT BUY THIS?"));
     assert.ok(single.includes('"wouldBuffettBuy"'));
+    assert.ok(single.includes("GLASS CANNON"));
+    assert.ok(single.includes("REAL PROFIT POOL"));
+    assert.ok(single.includes("TEMPORARY BRUISE VS. PERMANENT MOAT DECAY"));
+    assert.ok(single.includes("off-balance-sheet obligations"));
+    assert.ok(single.includes("-30% TOMORROW"));
+    assert.ok(single.includes("Sized Contrarian Bet Only"));
     assert.equal(single.includes('"stonks_deep_dive_batch"'), false);
 
     const batch = buildDeepDivePrompt(["adbe", "cprt", "nflx", "ADBE"], "2026-12-21");

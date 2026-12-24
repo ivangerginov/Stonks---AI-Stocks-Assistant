@@ -738,7 +738,7 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
         ],
         ["Total Cash &amp; Working Capital", fm.cashAndWorkingCapital],
         [
-          `<strong>Debt, Net Debt/EBITDA &amp; Maturity Wall</strong><span class="sub-hint">Target Net Debt/EBITDA &lt; 2.0–2.5x; IFRS 16 leases &amp; refi wall</span>`,
+          `<strong>Debt, Net Debt/EBITDA &amp; Off-Balance-Sheet</strong><span class="sub-hint">Target Net Debt/EBITDA &lt; 2.0–2.5x; IFRS 16 leases, refi wall &amp; major commitments</span>`,
           fm.debtAndMaturity,
         ],
         [
@@ -865,7 +865,7 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
           <strong>${gate10Yes ? "☑" : "☐"} Yes &nbsp;&nbsp; ${gate10No ? "☑" : "☐"} No</strong>
         </div>
         <div class="gate-item gate-sanity">
-          <span><strong>20% Drop Sanity Check:</strong> ${escapeHtml(gate20Note)}</span>
+          <span><strong>-30% Tomorrow Sanity Check:</strong> ${escapeHtml(gate20Note)}</span>
           <strong>${gate20Yes ? "☑" : "☐"} Yes &nbsp;&nbsp; ${gate20No ? "☑" : "☐"} No</strong>
         </div>
         <div class="gate-item gate-macro">
@@ -1465,17 +1465,23 @@ export function buildDeepDivePrompt(
     : "";
 
   const sharedRules = `================================================================================
-MANDATORY RESEARCH & CALCULATION RULES
+ANALYST POSTURE & MANDATORY RESEARCH RULES
 ================================================================================
+0. SKEPTICAL BUFFETT-STYLE POSTURE (LARGE CONCENTRATED 5–10 YEAR POSITION):
+   - Evaluate ${isBatch ? "each company" : "this company"} as if sizing a **LARGE, concentrated 5–10 year position**. Assume the stock is **guilty until proven innocent** — no hype, no cheerleading, no fence-sitting.
+   - Trailing financials are a rearview mirror: always prioritize forward 5–10 year durability, real profit-engine protection, and hidden balance-sheet or capital-intensity cracks over backward-looking ratios.
+
 1. WORKFLOW ORDER (SYNTHESIZE SECTION 1 LAST${isBatch ? " FOR EACH COMPANY" : ""}):
    - Research and complete SECTIONS 2 THROUGH 9 FIRST with verified, current market data (exact exchange, trading currency, split-adjusted prices, and primary-filing dividend/split status).
    - Write a crisp 1–2 sentence "conclusion" for each of Sections 2–9.
    - ONLY AFTER Sections 2–9 are complete, synthesize Section 1 ("verdict") from the evidence without confirmation bias.
+   - POSITION-SIZING REALISM (verdict.plannedAllocation): Explicitly classify the sizing tier as one of: **Safe Core Bet** (durable moat + truly discounted, safe for a large concentrated position), **Great Business, Overpriced** (wait for Buy-Zone alert price), **Sized Contrarian Bet Only** (cheap, but real 5–10Y disruption risk — keep position small), or **"Too Hard" Pile / Skip**.
    - "WOULD BUFFETT BUY THIS?" TEST (HARD GATE — verdict.gates.wouldBuffettBuy): Explicitly judge whether Warren Buffett would buy this business using his real criteria (simple understandable economics, wide durable moat, honest/rational management, predictable owner earnings, and margin of safety). Answer strictly one of:
      * "Yes" — Buffett-grade wonderful business trading at a fair or attractive price today.
      * "At right price" — Wonderful business Buffett would gladly own, but today's valuation lacks margin of safety.
      * "No" — Buffett would pass ("Too Hard" pile, fragile/eroding moat, cyclical/commodity gamble, excessive SBC/debt, or weak capital allocation/governance). Stocks answering "No" do NOT advance forward to head-to-head stock comparison.
    - 10-YEAR MARKET CLOSURE TEST (HARD GATE — verdict.gates.tenYearClosure.answer): Must be strictly "Yes" or "No" (never "Maybe", "Conditional", or blank). Answer "Yes" ONLY if you would confidently hold this business untouched if the stock market closed for 10 years — durable moat, predictable decade-long earning power, sound balance sheet, and low disruption or cyclical-collapse risk. Answer "No" for boom-bust cyclicals, commodity peaks, fragile moats, high disruption risk, weak governance, or "Too Hard" pile businesses. ONLY stocks with 10-Year Market Closure Test = "Yes" AND "Would Buffett buy this?" ≠ "No" advance to head-to-head comparison.
+   - "-30% TOMORROW" SANITY CHECK (verdict.gates.drop20Sanity): Answer "Yes" or "No" — if this stock drops **30% next quarter on a scary headline**, is the business model sturdy enough to hold untouched for 10 years, or too fragile to sleep well?
    - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).${
      isBatch
        ? `\n   - Give EVERY company the exact same full institutional depth — NEVER abbreviate, summarize, skip fields, or write "similar to above" for later companies.`
@@ -1495,19 +1501,23 @@ MANDATORY RESEARCH & CALCULATION RULES
      * Action Zones: Buy <= Target | Watch = Target to Target * 1.10 (+10%) | Wait > Target * 1.10.
    - Section 3 (Technicals):
      * Primary Trendline (Holding / Broken), 50-DMA & 200-DMA + 14-day RSI (Bullish / Bearish), Support Gate (Green / Yellow / Red), Trend Momentum (compare 1M% vs 3M/3 & 6M/6: Accel. Up / Decel. Up / Decel. Down / Accel. Down), 1Y/3Y/5Y Returns, and Price Action Summary (ATH + date, 52W High/Low, % off ATH).
-   - Section 4 (Business):
+   - Section 4 (Business — Where the Real Profit Pool Lives):
      * Business model, maturity stage, key sector unit KPIs (NRR, SSS, DIO, etc.), single 5-year Core Question, B&M Circle of Competence & 10-Year Durability Gate (Yes/No), top 3 segments, and Optional ETF Check ("N/A — Individual Stock (Skipped)" for stocks).
-   - Section 5 (Thesis & Inversion):
+     * **REAL PROFIT POOL TEST (CRITICAL):** Ignore vanity user counts or global volume. In \`modelAndCoreQuestion\` and \`segments\`, identify **which exact geography, product, or customer segment generates the bulk of operating profit**, and state bluntly whether *that specific profit engine* is protected or is the exact piece under attack.
+   - Section 5 (Thesis, Bruise vs. Decay & Inversion):
      * 4 concrete Bull catalysts, 4 concrete Bear risks, and Munger's Inversion Test (realistic path to permanently lose 50%+ earning power in 5–10 years).
-   - Section 6 (Financial Health & B&M Scorecard):
-     * Fill all 9 financial metric rows (latest figure + YoY/QoQ context) AND all 4 B&M Quality Scorecard rows (PASS / BORDERLINE / WATCH / FAIL + concrete metrics): (1) ROE, ROIC & Incremental ROIC (15% hurdle), (2) Owner Earnings Ex-SBC (separate Maintenance CapEx vs. Growth CapEx), (3) Financial Fortress (Net Debt/EBITDA < 2.0–2.5x, D/E <= 0.5, maturity wall), (4) 10-Year Earnings Consistency.
+     * **TEMPORARY BRUISE VS. PERMANENT MOAT DECAY (CRITICAL):** Trailing financials are a rearview mirror. If the stock is down or cheap, explain what Wall Street is actually afraid of over the next 5–10 years, separate a **one-time solvable bruise** from **structural disruption or creeping moat erosion**, and actively **stress-test the bull case** in \`inversionTest\` / \`conclusion\` to pinpoint where it runs into a wall.
+   - Section 6 (Financial Health, Hidden Cracks & B&M Scorecard):
+     * Fill all 9 financial metric rows (latest figure + YoY/QoQ context) AND all 4 B&M Quality Scorecard rows (PASS / BORDERLINE / WATCH / FAIL + concrete metrics): (1) ROE, ROIC & Incremental ROIC (15% hurdle), (2) Owner Earnings Ex-SBC (separate Maintenance CapEx vs. Growth CapEx), (3) Financial Fortress (Net Debt/EBITDA < 2.0–2.5x, D/E <= 0.5, maturity wall, AND **major off-balance-sheet obligations** such as purchase/content/compute commitments, lease obligations, or guarantees), (4) 10-Year Earnings Consistency.
      * Reinvestment & Structure Nuance: Do NOT mechanically FAIL ROIC, Owner Earnings, or Financial Fortress solely because near-term numbers are compressed by deliberate high-ROI growth CapEx/R&D or a consolidated fintech/credit arm (e.g. MELI's Mercado Pago funding debt). Evaluate core unit economics and historical ROIIC (>15% hurdle) — credit genuine moat-widening reinvestment, but explicitly flag and FAIL defensive or low-ROI capital intensity.
-   - Section 7 (Capital Allocation):
-     * 3–5Y share count trend, splits, buyback price discipline, dividend status/yield/payout, SBC % of OCF/FCF, and B&M $1 Retained Earnings Test & M&A discipline.
+   - Section 7 (Capital Allocation & Defensive Pivot Check):
+     * 3–5Y share count trend, splits, buyback price discipline, dividend status/yield/payout, SBC % of OCF/FCF, and B&M $1 Retained Earnings Test & M&A discipline — explicitly state whether management is **staying disciplined or being dragged into defensive, lower-margin pivots or M&A just to protect market share**.
    - Section 8 (Earnings & Drawdowns):
      * Last 5 quarterly prints (newest first: quarter + date, post-earnings move %, primary trigger) and major historical drawdowns & recovery time.
-   - Section 9 (Moat, Sentiment, Governance & External Risks):
-     * Moat sources (Brand, Switching Costs, Network, Cost/Scale), rivals, >10% concentration & bubble check; real user sentiment from Reddit/Trustpilot/App Store/G2 (Beloved / Mixed / Utility / Resented + praise & complaints); management candor, dropped disclosures, insider ownership % & TTM open-market buys vs sales; top institutional holders, Street Buy/Hold/Sell & 12M target, Short Interest % of float & Days to Cover; geopolitical/tariff/tax/regulatory risks.`;
+   - Section 9 (Moat, "Glass Cannon" Test, Sentiment, Governance & External Risks):
+     * Moat sources (Brand, Switching Costs, Network, Cost/Scale), rivals, >10% customer/supplier concentration & bubble check.
+     * **"GLASS CANNON" & SWITCHING-COST TEST (CRITICAL):** In \`moatDetail\`, explicitly test (a) whether the business must spend huge money constantly (content, CapEx, customer subsidies, marketing/bidding wars) just to keep existing customers, and (b) how hard it is for customers to leave — can they click "unsubscribe" in 5 seconds, or are they physically, operationally, or deeply locked in?
+     * Real user sentiment from Reddit/Trustpilot/App Store/G2 (Beloved / Mixed / Utility / Resented + praise & complaints); management candor, dropped disclosures, insider ownership % & TTM open-market buys vs sales; top institutional holders, Street Buy/Hold/Sell & 12M target, Short Interest % of float & Days to Cover; geopolitical/tariff/tax/regulatory risks; and position-sizing cap (Safe Core Bet vs. Sized Contrarian Bet Only).`;
 
   const singleReportSchema = `{
   "type": "stonks_deep_dive",
@@ -1533,7 +1543,7 @@ MANDATORY RESEARCH & CALCULATION RULES
     "polarity": "buy | watch | wait",
     "regime": "Real Floor Is Forming | Confirmed Uptrend & Reclaim | Falling Knife | Wonderful Business, Overpriced | Value Trap / Peak-Cycle Risk | Too Hard Pile / Thesis Broken",
     "synthesis": "Decisive 2–4 sentence master conclusion synthesized from Sections 2–9.",
-    "plannedAllocation": "Position size % & tranche plan",
+    "plannedAllocation": "Safe Core Bet | Great Business, Overpriced | Sized Contrarian Bet Only | Too Hard / Skip — plus position size % & tranche plan",
     "timeHorizon": "5–10+ Years",
     "nextCatalyst": "Next earnings date / major milestone",
     "thesisBrokenTriggers": [
@@ -1544,7 +1554,7 @@ MANDATORY RESEARCH & CALCULATION RULES
     "gates": {
       "wouldBuffettBuy": { "answer": "Yes | At right price | No", "note": "1-sentence Buffett-lens verdict on business quality, moat, management & price" },
       "tenYearClosure": { "answer": "Yes | No", "note": "Brief rationale" },
-      "drop20Sanity": { "answer": "Yes | No", "note": "Brief rationale" },
+      "drop20Sanity": { "answer": "Yes | No", "note": "If it drops 30% tomorrow on a scary headline, sturdy enough to hold untouched for 10Y or too fragile?" },
       "macroFearGreed": { "date": "${today}", "score": "00 / 100", "zone": "Ext. Fear | Fear | Neutral | Greed | Ext. Greed", "note": "10Y yield / macro context" }
     }
   },
@@ -1594,24 +1604,24 @@ MANDATORY RESEARCH & CALCULATION RULES
   },
   "business": {
     "overviewAndStage": "Core products/services, footprint & maturity stage",
-    "modelAndCoreQuestion": "How it makes money, key sector KPIs & the central 5-year question",
+    "modelAndCoreQuestion": "Where the real operating profit pool lives (exact geography/product/segment — ignoring vanity users), whether THAT profit engine is protected or under attack, key KPIs & central 5Y question",
     "circleSimple": "Yes | No",
     "circleSimpleNote": "Why simple or too hard",
     "circleDurable": "Yes | No",
     "circleDurableNote": "10-year predictability / disruption assessment",
     "segments": [
-      { "name": "Segment 1", "status": "Share / YoY / Margin", "reality": "Operational reality, customers & milestones" },
-      { "name": "Segment 2", "status": "Share / YoY / Margin", "reality": "Operational reality, customers & milestones" },
-      { "name": "Segment 3", "status": "Share / YoY / Margin", "reality": "Operational reality, customers & milestones" }
+      { "name": "Segment 1", "status": "Share / YoY / Margin", "reality": "Operational reality, profit-pool role & whether protected or under attack" },
+      { "name": "Segment 2", "status": "Share / YoY / Margin", "reality": "Operational reality, profit-pool role & whether protected or under attack" },
+      { "name": "Segment 3", "status": "Share / YoY / Margin", "reality": "Operational reality, profit-pool role & whether protected or under attack" }
     ],
     "etfCheck": "N/A — Individual Stock (Skipped)",
-    "conclusion": "1–2 sentence business engine & durability takeaway."
+    "conclusion": "1–2 sentence business engine, real profit pool & durability takeaway."
   },
   "thesis": {
     "bull": ["Bull catalyst 1", "Bull catalyst 2", "Bull catalyst 3", "Bull catalyst 4"],
     "bear": ["Bear risk 1", "Bear risk 2", "Bear risk 3", "Bear risk 4"],
-    "inversionTest": "Realistic failure path that could permanently destroy 50%+ of earning power over 5–10 years.",
-    "conclusion": "1–2 sentence risk/reward asymmetry & #1 swing variable."
+    "inversionTest": "Temporary bruise vs. permanent moat decay: what Wall Street fears over 5–10Y, where the bull case runs into a wall, and realistic path to lose 50%+ earning power.",
+    "conclusion": "1–2 sentence risk/reward asymmetry, bruise-vs-decay call & #1 swing variable."
   },
   "financials": {
     "periodEnded": "Q# YYYY / FY YYYY",
@@ -1623,20 +1633,20 @@ MANDATORY RESEARCH & CALCULATION RULES
       "ttmNetIncomeFcf": { "figure": "NI $0B / FCF $0B", "context": "TTM cash generation context" },
       "earningsQuality": { "figure": "00% FCF/NI", "context": "3–5Y cash conversion, WC/receivables & GAAP vs Non-GAAP gap" },
       "cashAndWorkingCapital": { "figure": "$0.0B / CR 0.0x", "context": "Liquidity & working capital health" },
-      "debtAndMaturity": { "figure": "ND/EBITDA 0.0x", "context": "Total debt, equity, IFRS 16 leases & maturity wall" },
+      "debtAndMaturity": { "figure": "ND/EBITDA 0.0x", "context": "Total debt, equity, IFRS 16 leases, maturity wall & major off-balance-sheet obligations (purchase/content/compute commitments)" },
       "nextReportRevisions": { "figure": "YYYY-MM-DD (↑/↓)", "context": "Consensus est. & 3M/6M EPS/revenue revisions" }
     },
     "bmScorecard": [
       { "criterion": "ROE, ROIC & Incremental ROIC (ROIIC)", "grade": "PASS | BORDERLINE | WATCH | FAIL", "figure": "ROIC 00%", "detail": "Return on capital & incremental CapEx returns" },
       { "criterion": "Owner Earnings (Ex-SBC)", "grade": "PASS | BORDERLINE | WATCH | FAIL", "figure": "$0.0B", "detail": "NI + D&A - Maint CapEx - SBC vs reported FCF" },
-      { "criterion": "Financial Fortress (Debt Check)", "grade": "PASS | BORDERLINE | WATCH | FAIL", "figure": "D/E 0.0x", "detail": "Net Debt/EBITDA, LT Debt/NI & interest coverage" },
+      { "criterion": "Financial Fortress (Debt Check)", "grade": "PASS | BORDERLINE | WATCH | FAIL", "figure": "D/E 0.0x", "detail": "Net Debt/EBITDA, LT Debt/NI, off-balance-sheet commitments & interest coverage" },
       { "criterion": "10-Year Earnings Consistency", "grade": "PASS | BORDERLINE | WATCH | FAIL", "figure": "Steady / Cyclical", "detail": "Multi-year EPS/FCF consistency across cycles" }
     ],
     "conclusion": "1–2 sentence financial strength, cash conversion & revisions takeaway."
   },
   "capitalAllocation": {
     "shareStructureAndSbc": "3–5Y share count trend, splits, buyback spend/avg price, dividend yield/payout & SBC % of OCF/FCF",
-    "retainedEarningsAndMa": "B&M $1 Retained Earnings Test & M&A / buyback price discipline",
+    "retainedEarningsAndMa": "B&M $1 Retained Earnings Test, M&A/buyback discipline & whether management is staying disciplined vs. dragged into defensive lower-margin pivots/M&A",
     "conclusion": "1–2 sentence capital allocation takeaway."
   },
   "earningsHistory": {
@@ -1652,18 +1662,18 @@ MANDATORY RESEARCH & CALCULATION RULES
   },
   "moatAndRisks": {
     "moatSources": ["Brand", "Switching Costs"],
-    "moatDetail": "Rivals, >10% customer/supplier concentration & bubble check",
+    "moatDetail": "Glass Cannon test (must it spend huge recurring CapEx/content/subsidies to keep customers?), 5-second unsubscribe vs. deep operational lock-in, rivals, >10% customer/supplier concentration & bubble check",
     "sentimentRating": "Beloved | Mixed / Utility | Resented",
     "sentimentDetail": "Reddit / Trustpilot / App Store / G2 praise & complaints",
     "governanceAndInsiders": "Candor, dropped disclosures, M&A discipline, insider ownership % & TTM open-market buys vs sales",
     "streetAndShorts": "Top holders, Street Buy/Hold/Sell & 12M target mean/range, Short Interest % of float & Days to Cover",
     "regulatoryRisk": "Subsidies, contracts, tariffs, taxes, geopolitics & regulatory headwinds",
-    "conclusion": "1–2 sentence moat, sentiment & position-sizing cap takeaway."
+    "conclusion": "1–2 sentence moat durability, sentiment & position-sizing cap takeaway (Safe Core Bet vs. Sized Contrarian Bet Only)."
   }
 }`;
 
   return isBatch
-    ? `Conduct independent, institutional-grade Pre-Investment Deep-Dive research analyses for ALL ${tickers.length} companies below using verified, up-to-date market data as of ${today}:
+    ? `Act as a skeptical, Buffett-style equity analyst evaluating ALL ${tickers.length} companies below for a LARGE, concentrated 5–10 year position using verified, up-to-date financials and recent news as of ${today}. Assume every stock is guilty until proven innocent — no hype, no fence-sitting:
 ${tickers.map((t, idx) => `${idx + 1}. **${t}**`).join("\n")}
 ${refreshNote}
 ${sharedRules}
@@ -1692,7 +1702,7 @@ ${singleReportSchema
 }
 \`\`\`
 `
-    : `Conduct an institutional-grade Pre-Investment Deep-Dive research analysis for **${primaryTicker}** using verified, up-to-date market data as of ${today}.
+    : `Act as a skeptical, Buffett-style equity analyst evaluating **${primaryTicker}** for a LARGE, concentrated 5–10 year position using verified, up-to-date financials and recent news as of ${today}. Assume the stock is guilty until proven innocent — no hype, no fence-sitting.
 ${refreshNote}
 ${sharedRules}
 
@@ -2124,9 +2134,10 @@ Focus rule: ${chosenFocus.instruction}
 ================================================================================
 MANDATORY HEAD-TO-HEAD COMPARISON RULES
 ================================================================================
-1. GROUND EVERYTHING IN THE COMPACT DEEP-DIVE DOSSIERS BELOW:
+1. GROUND EVERYTHING IN THE COMPACT DEEP-DIVE DOSSIERS BELOW (GUILTY-UNTIL-PROVEN-INNOCENT):
    - Compare every finalist side-by-side using the verified metrics, valuation anchors, target prices, margins of safety, technical timing, moats, balance sheets, risks, and **"Would Buffett buy this?"** verdicts provided below.
-   - Weight **"Would Buffett buy this?"** heavily (understandable economics, durable moat, trustworthy capital allocation, predictable owner earnings, and margin of safety) when ranking finalists.
+   - Weight **"Would Buffett buy this?"**, **where the real operating profit pool lives** (protected vs. under attack), **Glass Cannon / switching-cost lock-in** (5-second unsubscribe vs. deep lock-in), and **Temporary Bruise vs. Permanent Moat Decay** heavily when ranking finalists.
+   - Distinguish **Safe Core Bet** candidates (sturdy enough to hold untouched through a -30% scary headline for 10 years) from **Sized Contrarian Bet Only** names (cheap, but real 5–10Y disruption risk — never safe for a large concentrated or all-in position).
    - Do NOT fence-sit. Rank every finalist from #1 to #${count} with clear reasoning.
 
 2. EXPLICIT UPSIDE & DOWNSIDE RISK MODELING (5-YEAR HORIZON):

@@ -476,6 +476,9 @@ describe("region filtering, stage 2 prompt, and fundamentals cache", () => {
     assert.match(prompt, /1 standard, 1 Reinvestor/);
     assert.match(prompt, /value-creating growth CapEx/i);
     assert.match(prompt, /Would Buffett buy this\?/i);
+    assert.match(prompt, /Glass Cannon/i);
+    assert.match(prompt, /Real Profit Pool/i);
+    assert.match(prompt, /temporary solvable bruise/i);
     assert.match(prompt, /stonks_stage2/);
   });
 
