@@ -2632,6 +2632,193 @@
       background: var(--emerald-soft);
     }
 
+    .compare-categories-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      border-color: var(--border-accent);
+    }
+
+    .compare-categories-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+
+    .compare-category-card {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 14px 16px;
+      border-radius: 13px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+    }
+
+    .compare-category-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .compare-category-label {
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-secondary);
+    }
+
+    .compare-category-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .compare-category-metric {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--emerald-ink);
+    }
+
+    .compare-category-answer {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ink);
+    }
+
+    .stage2-bull-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      border: 1px solid var(--border-accent);
+      color: var(--emerald-ink);
+      font-size: 11.5px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .scan-new-pill,
+    .new-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--gold-soft);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-ink);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .scan-passed-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    .scan-passed-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 11px 13px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .scan-passed-card.is-new {
+      border-color: var(--border-gold);
+      background: linear-gradient(135deg, var(--gold-soft), var(--surface-2));
+    }
+
+    .scan-passed-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .scan-passed-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .scan-passed-name {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      font-weight: 600;
+    }
+
+    .scan-passed-price {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .scan-passed-metrics {
+      font-size: 11.8px;
+      color: var(--muted);
+    }
+
+    .competitor-share-line {
+      margin-top: 4px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      font-size: 12.2px;
+      line-height: 1.45;
+      color: var(--ink);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-left-width: 3px;
+    }
+
+    .competitor-share-line.share-safe {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      border-left-color: var(--emerald);
+    }
+
+    .competitor-share-line.share-watch {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      border-left-color: var(--gold);
+    }
+
+    .competitor-share-line.share-accel {
+      background: var(--danger-soft);
+      border-color: rgba(240, 110, 117, 0.36);
+      border-left-color: var(--danger);
+    }
+
+    .competitor-share-cell.share-safe {
+      color: var(--emerald-ink);
+    }
+
+    .competitor-share-cell.share-watch {
+      color: var(--gold-ink);
+    }
+
+    .competitor-share-cell.share-accel {
+      color: var(--danger);
+      font-weight: 700;
+    }
+
     .compare-rank-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));

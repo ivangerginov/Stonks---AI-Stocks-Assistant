@@ -16,6 +16,7 @@ export const REPORTS_DIR = resolve(DATA_DIR, "reports");
 export const STAGE2_FILE = resolve(REPORTS_DIR, "latest_stage2.json");
 export const SKIPPED_REPORT_FILE = resolve(REPORTS_DIR, "latest_scan_skipped.json");
 export const LAST_SCAN_RESULTS_FILE = resolve(REPORTS_DIR, "latest_scan_results.json");
+export const SCAN_HISTORY_FILE = resolve(REPORTS_DIR, "scan_history.json");
 export const LATEST_STAGE2_PROMPT_FILE = resolve(REPORTS_DIR, "latest_stage2_prompt.md");
 export const LATEST_DEEP_DIVE_PROMPT_FILE = resolve(REPORTS_DIR, "latest_deep_dive_prompt.md");
 export const FUNDAMENTALS_CACHE_FILE = resolve(REPORTS_DIR, "fundamentals_cache.json");

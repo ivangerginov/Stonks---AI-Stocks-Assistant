@@ -36,6 +36,7 @@ export interface PassedCompany {
   roic: string;
   oeYield: string;
   netDebtToOe: string;
+  isNew?: boolean;
 }
 
 export interface CheckedAlertItem {
@@ -129,6 +130,7 @@ function parsePassedLine(line: string): PassedCompany | null {
     /^- \*\*([^*]+)\*\*\s+\[([A-Z]+)[^\]]*\]\s+\((.+?)\)\s+\|\s+Price:\s+([^|]+?)\s+\|.*ROIC:\s+([^|]+?)\s+\|\s+OE Yield:\s+([^|]+?)\s+\|\s+NetDebt\/OE:\s+([^|]+)/
   );
   if (m) {
+    const isNew = /\|\s*NEW\b/i.test(line);
     return {
       symbol: m[1].trim(),
       region: m[2].trim(),
@@ -137,6 +139,7 @@ function parsePassedLine(line: string): PassedCompany | null {
       roic: m[5].trim(),
       oeYield: m[6].trim(),
       netDebtToOe: m[7].trim(),
+      ...(isNew ? { isNew: true } : {}),
     };
   }
   const simple = line.match(/^- \*\*([^*]+)\*\*/);

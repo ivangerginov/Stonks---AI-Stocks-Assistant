@@ -244,6 +244,7 @@
               <span class="step-pill gold mono">Step 2</span>
               <span class="help-section-title">Copy Stage 2 prompt for AI</span>
               <span id="savedScanCountPill" class="count-pill mono">0</span>
+              <span id="savedScanNewPill" class="scan-new-pill mono" style="display: none;"></span>
               <span id="savedScanAgeBadge" class="scan-age-badge"></span>
             </span>
             <span class="collapsible-action-hint">Expand</span>
@@ -263,6 +264,7 @@
             </div>
 
             <div id="savedScanTelemetry" class="telemetry-grid"></div>
+            <div id="savedScanPassedList" class="scan-passed-list"></div>
           </div>
         </div>
 
@@ -562,6 +564,7 @@
                         <li><strong>Max 5Y upside:</strong> Prioritizes the highest realistic 5-year return and per-share growth potential, while still flagging valuation or thesis-break risks.</li>
                         <li><strong>Lowest risk:</strong> Favors capital preservation — strong balance sheet, predictable earnings, and smaller drawdowns over chasing higher upside.</li>
                         <li><strong>All-in single stock:</strong> Forces a 100% all-in pick into ONE stock — stating your exact certainty (%), upside, downside floor, and biggest risk vs. every alternative.</li>
+                        <li><strong>Evaluate all:</strong> Gives a simple, direct winner and 1-sentence answer for all 4 categories — Max 5Y upside, Lowest risk, All-in single stock, and Balanced — in one prompt.</li>
                       </ul>
                     </div>
                   </span>
@@ -571,6 +574,7 @@
                   <button type="button" class="pill-opt" data-focus="upside">Max 5Y upside</button>
                   <button type="button" class="pill-opt" data-focus="safety">Lowest risk</button>
                   <button type="button" class="pill-opt" data-focus="allin">All-in single stock</button>
+                  <button type="button" class="pill-opt" data-focus="all">Evaluate all</button>
                 </div>
               </div>
 
@@ -887,7 +891,7 @@
                 <span class="rule-threshold gold">Ready for Gemini</span>
               </div>
               <p class="rule-desc">
-                Survivors are ranked by owner earnings yield and packaged into a skeptical, "guilty-until-proven-innocent" prompt to weed out value traps, cyclical peaks, and eroding moats.
+                Survivors are ranked by owner earnings yield and packaged into a skeptical, "guilty-until-proven-innocent" prompt that requires at least an <strong>85% 5-year bull case</strong>, checks whether competitors are accelerating in taking market share, and weeds out value traps, cyclical peaks, and eroding moats.
               </p>
             </div>
           </div>

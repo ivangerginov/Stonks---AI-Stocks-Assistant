@@ -3,6 +3,7 @@ import { writeClipboardUtf8, writeFileAtomic } from "./src/platform.ts";
 import { buildDeepDivePrompt } from "./src/reports.ts";
 
 const saveFile = process.argv.includes("--file");
+const fromStage2 = process.argv.includes("--from-stage2");
 const rawArgs = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const tickers = [
   ...new Set(
@@ -21,7 +22,7 @@ if (tickers.length === 0) {
 const isBatch = tickers.length > 1;
 const primaryTicker = tickers[0];
 const today = new Date().toISOString().slice(0, 10);
-const prompt = buildDeepDivePrompt(tickers, today);
+const prompt = buildDeepDivePrompt(tickers, today, { fromStage2 });
 
 // Always persist latest prompt so the GUI never races the OS clipboard
 writeFileAtomic(LATEST_DEEP_DIVE_PROMPT_FILE, prompt);

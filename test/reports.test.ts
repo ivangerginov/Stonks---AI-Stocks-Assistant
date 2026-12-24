@@ -15,16 +15,19 @@ const {
   exportBackupBundle,
   extractDeepDiveObjectsFromAiText,
   extractJsonObjectFromAiText,
+  getKnownStage1Symbols,
   importBackupBundle,
   isValidComparisonId,
   isValidReportId,
   listComparisons,
   loadLastScanResultsReport,
+  loadScanHistory,
   parsePassedCompaniesFromPrompt,
   parseTenYearClosureFromHtml,
   parseTenYearClosureFromJson,
   parseWouldBuffettBuyFromHtml,
   parseWouldBuffettBuyFromJson,
+  recordScanHistory,
   renderDeepDiveJsonAsHtml,
   safeFileId,
   sanitizeRawHtmlReport,
@@ -34,6 +37,7 @@ const {
 const {
   LAST_SCAN_RESULTS_FILE,
   LATEST_STAGE2_PROMPT_FILE,
+  SCAN_HISTORY_FILE,
   SKIPPED_REPORT_FILE,
   cloneDefaultSettings,
 } = await import("../src/config.ts");
@@ -221,19 +225,49 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
       assert.equal(savedLoaded.includeDividends, true);
       assert.equal(savedLoaded.passedCount, 1);
       assert.equal(savedLoaded.passedCompanies[0].symbol, "CPRT");
+
+      // Option B Stage 1 scan history: auto-seeds from existing last scan (CPRT),
+      // flags never-before-seen stocks as NEW, and never re-flags previously seen stocks even if they return later
+      const seededKnown = getKnownStage1Symbols();
+      assert.equal(seededKnown.hasPriorHistory, true);
+      assert.equal(seededKnown.seen.has("CPRT"), true);
+
+      const scan2 = recordScanHistory(["CPRT", "MELI"], "2026-12-22T10:00:00.000Z");
+      assert.equal(scan2.hasPriorHistory, true);
+      assert.deepEqual([...scan2.newSymbols], ["MELI"]);
+
+      // Scan 3 drops CPRT and adds V
+      const scan3 = recordScanHistory(["MELI", "V"], "2026-12-23T10:00:00.000Z");
+      assert.deepEqual([...scan3.newSymbols], ["V"]);
+
+      // Scan 4 sees CPRT return after dropping out — must NOT be NEW under Option B
+      const scan4 = recordScanHistory(["CPRT", "V", "MSFT"], "2026-12-24T10:00:00.000Z");
+      assert.deepEqual([...scan4.newSymbols], ["MSFT"]);
+      const hist = loadScanHistory();
+      assert.equal(Object.keys(hist.seenSymbols).length, 4);
+
+      unlinkSync(SCAN_HISTORY_FILE);
       unlinkSync(LAST_SCAN_RESULTS_FILE);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
 
-  it("builds single, batch-of-3, and fresh re-run deep-dive prompts with 10Y gate rule", () => {
+  it("builds single, batch-of-3, Stage-2 reuse, standalone fresh, and refresh deep-dive prompts", () => {
+    // Standalone deep-dive -> explicitly fetches ALL data fresh
     const single = buildDeepDivePrompt(["cprt"], "2026-12-21");
     assert.ok(single.includes("**CPRT**"));
+    assert.ok(single.includes("FULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA)"));
+    assert.equal(single.includes("DATA REUSE VS. TARGETED FETCH"), false);
     assert.ok(single.includes('"type": "stonks_deep_dive"'));
     assert.ok(single.includes("10-YEAR MARKET CLOSURE TEST"));
     assert.ok(single.includes("WOULD BUFFETT BUY THIS?"));
     assert.ok(single.includes('"wouldBuffettBuy"'));
+    assert.ok(single.includes("85% MINIMUM 5-YEAR BULL CASE HURDLE"));
+    assert.ok(single.includes('"bullCase5yPct"'));
+    assert.ok(single.includes("COMPETITOR MARKET-SHARE ACCELERATION CHECK"));
+    assert.ok(single.includes('"competitorShareTrend"'));
+    assert.ok(single.includes('"competitorShareDetail"'));
     assert.ok(single.includes("GLASS CANNON"));
     assert.ok(single.includes("REAL PROFIT POOL"));
     assert.ok(single.includes("TEMPORARY BRUISE VS. PERMANENT MOAT DECAY"));
@@ -242,16 +276,27 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(single.includes("Sized Contrarian Bet Only"));
     assert.equal(single.includes('"stonks_deep_dive_batch"'), false);
 
-    const batch = buildDeepDivePrompt(["adbe", "cprt", "nflx", "ADBE"], "2026-12-21");
-    assert.ok(batch.includes("ALL 3 companies"));
-    assert.ok(batch.includes('"type": "stonks_deep_dive_batch"'));
-    assert.ok(batch.includes("ADBE, CPRT, NFLX"));
+    // Continuing from Stage 2 with 2 Stage-2 stocks + 1 custom extra stock
+    const fromStage2Batch = buildDeepDivePrompt(["adbe", "cprt", "nflx", "ADBE"], "2026-12-21", {
+      fromStage2: true,
+      stage2Tickers: ["ADBE", "CPRT"],
+    });
+    assert.ok(fromStage2Batch.includes("ALL 3 companies"));
+    assert.ok(fromStage2Batch.includes('"type": "stonks_deep_dive_batch"'));
+    assert.ok(fromStage2Batch.includes("ADBE, CPRT, NFLX"));
+    assert.ok(fromStage2Batch.includes("DATA REUSE VS. TARGETED FETCH (CONTINUING FROM STAGE 2)"));
+    assert.ok(fromStage2Batch.includes("ADBE, CPRT"));
+    assert.ok(fromStage2Batch.includes("NOT evaluated in Stage 2 (NFLX)"));
 
+    // Re-run AI refresh -> always fetches ALL data fresh even if fromStage2 were accidentally passed
     const refresh = buildDeepDivePrompt(["cprt"], "2026-12-21", {
       refresh: true,
+      fromStage2: true,
       previousAsOfDate: "2026-10-01",
     });
     assert.ok(refresh.includes("FRESH DATA REFRESH"));
+    assert.ok(refresh.includes("FETCH ALL DATA FRESH"));
+    assert.equal(refresh.includes("DATA REUSE VS. TARGETED FETCH"), false);
     assert.ok(refresh.includes("2026-10-01"));
   });
 
@@ -276,6 +321,14 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
           tenYearClosure: { answer: "Yes", note: "Wide moat" },
         },
       },
+      thesis: {
+        bullCase5yPct: 105,
+        bullCase5yNote: "14% EPS CAGR + 24x exit P/E = +105% (PASS)",
+      },
+      moatAndRisks: {
+        competitorShareTrend: "No — holding/gaining share",
+        competitorShareDetail: "IAA losing share while Copart expands insurance contracts.",
+      },
     });
     const htmlNo = renderDeepDiveJsonAsHtml({
       snapshot: { symbol: "SNDK", company: "SanDisk", asOfDate: "2026-12-21" },
@@ -287,11 +340,25 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
           tenYearClosure: { answer: "No", note: "Boom bust" },
         },
       },
+      thesis: {
+        bullCase5yPct: 60,
+        bullCase5yNote: "Below 85% bull hurdle",
+      },
+      moatAndRisks: {
+        competitorShareTrend: "Yes — rivals accelerating",
+        competitorShareDetail: "Rival NAND suppliers taking enterprise SSD share rapidly.",
+      },
     });
     assert.equal(parseTenYearClosureFromHtml(htmlYes), true);
     assert.equal(parseTenYearClosureFromHtml(htmlNo), false);
     assert.equal(parseWouldBuffettBuyFromHtml(htmlYes), "Yes");
     assert.equal(parseWouldBuffettBuyFromHtml(htmlNo), "At right price");
+    assert.ok(htmlYes.includes("+105%"));
+    assert.ok(htmlYes.includes("☑ PASS (≥ 85%)"));
+    assert.ok(htmlYes.includes("☑ No — Holding / Gaining"));
+    assert.ok(htmlNo.includes("+60%"));
+    assert.ok(htmlNo.includes("☑ FAIL (&lt; 85%)"));
+    assert.ok(htmlNo.includes("☑ Yes — Rivals Accelerating"));
     assert.equal(
       parseWouldBuffettBuyFromJson({ verdict: { gates: { wouldBuffettBuy: { answer: "No", note: "Too hard" } } } }),
       "No"
@@ -344,6 +411,19 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(allInPrompt.includes("Would Buffett buy this?"));
     assert.ok(allInPrompt.includes('"cashCheck"'));
     assert.ok(allInPrompt.includes("No — too slow"));
+    assert.ok(allInPrompt.includes('"competitorShareAccel"'));
+    assert.ok(allInPrompt.includes("COMPETITOR MARKET-SHARE ACCELERATION CHECK"));
+
+    const evalAllPrompt = buildComparisonPrompt(dossiers, "all");
+    assert.ok(evalAllPrompt.length <= MAX_COMPARE_PROMPT_CHARS, `Expected <= ${MAX_COMPARE_PROMPT_CHARS}, got ${evalAllPrompt.length}`);
+    assert.ok(evalAllPrompt.includes("Evaluate all categories"));
+    assert.ok(evalAllPrompt.includes('"categoryVerdicts"'));
+    assert.ok(evalAllPrompt.includes('"category": "Max 5Y upside"'));
+    assert.ok(evalAllPrompt.includes('"category": "Lowest risk"'));
+    assert.ok(evalAllPrompt.includes('"category": "All-in single stock"'));
+    assert.ok(evalAllPrompt.includes('"category": "Balanced"'));
+    assert.ok(evalAllPrompt.includes('"competitorShareAccel"'));
+    assert.ok(evalAllPrompt.includes("DATA REUSE RULE (DO NOT RE-FETCH EXISTING DATA)"));
   });
 
   it("builds a watchlist alerts file prompt using each stock's suggested under-X target price", () => {
@@ -389,6 +469,7 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(prompt.includes("under 195.5 USD"));
     assert.ok(prompt.includes('"type": "stonks_watchlist"'));
     assert.ok(prompt.includes('"direction": "below"'));
+    assert.ok(prompt.includes("NO WEB SEARCH / NO RE-FETCH"));
     assert.ok(prompt.includes("stonks-watchlist-2026-12-21.json"));
   });
 });

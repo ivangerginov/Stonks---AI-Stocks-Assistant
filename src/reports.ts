@@ -11,6 +11,7 @@ import {
   LAST_SCAN_RESULTS_FILE,
   LATEST_STAGE2_PROMPT_FILE,
   REPORTS_DIR,
+  SCAN_HISTORY_FILE,
   SKIPPED_REPORT_FILE,
   STAGE2_FILE,
   TEMPLATE_V13_FILE,
@@ -26,6 +27,8 @@ export interface Stage2Survivor {
   name: string;
   field: string;
   verdict: "PASS" | "WATCH";
+  bullCase5yPct?: number;
+  competitorShareAccel?: string;
   reason: string;
 }
 
@@ -44,6 +47,7 @@ export interface LastScanPassedCompany {
   roic: string;
   oeYield: string;
   netDebtToOe: string;
+  isNew?: boolean;
 }
 
 export interface LastScanResultsReport {
@@ -54,9 +58,18 @@ export interface LastScanResultsReport {
   includeDividends: boolean;
   totalScanned: number;
   passedCount: number;
+  newCount?: number;
+  hasPriorHistory?: boolean;
   skippedCount: number;
   passedCompanies: LastScanPassedCompany[];
   promptText: string;
+}
+
+export interface Stage1ScanHistory {
+  version: 1;
+  updatedAt: string;
+  totalScans: number;
+  seenSymbols: Record<string, string>;
 }
 
 export interface LastScanSkippedReport {
@@ -671,6 +684,30 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
     .map((b: string) => `<li style="color: var(--ink);">${escapeHtml(b)}</li>`)
     .join("\n            ");
 
+  const rawBull5y = thesis.bullCase5yPct;
+  const bull5yNum =
+    typeof rawBull5y === "number" && Number.isFinite(rawBull5y)
+      ? rawBull5y
+      : typeof rawBull5y === "string" && rawBull5y.trim()
+      ? Number(rawBull5y.replace(/[+%,\s]/g, ""))
+      : NaN;
+  const hasBull5y = Number.isFinite(bull5yNum);
+  const bull5yPass = hasBull5y && bull5yNum >= 85;
+  const bull5yNote = String(thesis.bullCase5yNote || "").trim();
+  const bull5yStripHtml =
+    hasBull5y || bull5yNote
+      ? `\n    <div class="bm-box">
+      <div class="bm-box-title"><span class="bm-badge">B&amp;M</span> 5-Year Bull Case Upside (85% Minimum Hurdle)</div>
+      <div style="font-size: 8.9px; color: var(--bm-body); display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline;">
+        ${
+          hasBull5y
+            ? `<strong class="${bull5yPass ? "pos" : "neg"}">${bull5yNum >= 0 ? "+" : ""}${escapeHtml(bull5yNum)}%</strong> <strong>${bull5yPass ? "☑ PASS (≥ 85%)" : "☑ FAIL (&lt; 85%)"}</strong>`
+            : ""
+        }${bull5yNote ? `<span>${escapeHtml(bull5yNote)}</span>` : ""}
+      </div>
+    </div>`
+      : "";
+
   const gate10 = gates.tenYearClosure;
   const gate10IsObj = gate10 && typeof gate10 === "object";
   const gate10Ans = gate10IsObj ? String(gate10.answer || "") : String(gate10 || "");
@@ -791,6 +828,10 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
     : [];
   const hasMoat = (k: string) => moatSources.some((m: string) => m.includes(k));
   const sentRating = String(moat.sentimentRating || "");
+  const compShareTrend = String(moat.competitorShareTrend || "");
+  const compShareYes = /^yes\b|accelerat/i.test(compShareTrend) && !/^no\b/i.test(compShareTrend);
+  const compShareWatch = !compShareYes && /watch|edg|mixed/i.test(compShareTrend);
+  const compShareNo = !compShareYes && !compShareWatch && /^no\b|hold|gain|stable/i.test(compShareTrend);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1016,7 +1057,7 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
           </ul>
         </div>
       </div>
-    </div>
+    </div>${bull5yStripHtml}
 
     <div class="bm-box">
       <div class="bm-box-title"><span class="bm-badge">B&amp;M</span> Munger's Inversion Test ("Invert, Always Invert")</div>
@@ -1098,6 +1139,10 @@ export function renderDeepDiveJsonAsHtml(data: Record<string, any>): string {
         <tr class="bm-row">
           <td><span class="bm-badge">B&amp;M</span><strong>Moat, Pricing Power &amp; Concentration</strong></td>
           <td>${hasMoat("brand") ? "☑" : "☐"} Brand &nbsp; ${hasMoat("switch") ? "☑" : "☐"} Switching Costs &nbsp; ${hasMoat("network") ? "☑" : "☐"} Network &nbsp; ${hasMoat("cost") || hasMoat("scale") ? "☑" : "☐"} Cost/Scale<br>${escapeHtml(moat.moatDetail || "—")}</td>
+        </tr>
+        <tr class="bm-row">
+          <td><span class="bm-badge">B&amp;M</span><strong>Competitor Market-Share Acceleration</strong><span class="sub-hint">Are rivals accelerating in taking market share?</span></td>
+          <td>${compShareNo ? "☑" : "☐"} No — Holding / Gaining &nbsp;&nbsp; ${compShareWatch ? "☑" : "☐"} Watch — Rivals Edging Up &nbsp;&nbsp; ${compShareYes ? "☑" : "☐"} Yes — Rivals Accelerating<br>${escapeHtml(moat.competitorShareDetail || "—")}</td>
         </tr>
         <tr class="bm-row">
           <td><span class="bm-badge">B&amp;M</span><strong>Customer / User Sentiment &amp; Product Love</strong></td>
@@ -1334,6 +1379,7 @@ export function parsePassedCompaniesFromPrompt(
       /^- \*\*([^*]+)\*\*\s+\[([A-Z]+)[^\]]*\]\s+\((.+?)\)\s+\|\s+Price:\s+([^|]+?)\s+\|.*ROIC:\s+([^|]+?)\s+\|\s+OE Yield:\s+([^|]+?)\s+\|\s+NetDebt\/OE:\s+([^|]+)/
     );
     if (m) {
+      const isNew = /\|\s*NEW\b/i.test(line);
       results.push({
         symbol: m[1].trim(),
         region: m[2].trim(),
@@ -1342,6 +1388,7 @@ export function parsePassedCompaniesFromPrompt(
         roic: m[5].trim(),
         oeYield: m[6].trim(),
         netDebtToOe: m[7].trim(),
+        ...(isNew ? { isNew: true } : {}),
       });
       continue;
     }
@@ -1387,6 +1434,11 @@ export function loadLastScanResultsReport(): LastScanResultsReport | null {
           includeDividends: Boolean(raw.includeDividends),
           totalScanned: Number(raw.totalScanned || 0),
           passedCount: Number(raw.passedCount ?? raw.passedCompanies.length),
+          newCount:
+            typeof raw.newCount === "number" && Number.isFinite(raw.newCount)
+              ? raw.newCount
+              : raw.passedCompanies.filter((c) => Boolean(c?.isNew)).length,
+          hasPriorHistory: Boolean(raw.hasPriorHistory),
           skippedCount: Number(raw.skippedCount || 0),
           passedCompanies: raw.passedCompanies,
           promptText,
@@ -1434,9 +1486,111 @@ export function loadLastScanResultsReport(): LastScanResultsReport | null {
   return null;
 }
 
+export function loadScanHistory(): Stage1ScanHistory {
+  if (existsSync(SCAN_HISTORY_FILE)) {
+    try {
+      const raw = JSON.parse(
+        readFileSync(SCAN_HISTORY_FILE, "utf-8")
+      ) as Partial<Stage1ScanHistory>;
+      if (raw && raw.seenSymbols && typeof raw.seenSymbols === "object" && !Array.isArray(raw.seenSymbols)) {
+        const cleanSeen: Record<string, string> = {};
+        for (const [sym, ts] of Object.entries(raw.seenSymbols)) {
+          const upper = String(sym || "").trim().toUpperCase();
+          if (upper) cleanSeen[upper] = String(ts || "");
+        }
+        return {
+          version: 1,
+          updatedAt: String(raw.updatedAt || ""),
+          totalScans:
+            typeof raw.totalScans === "number" && Number.isFinite(raw.totalScans)
+              ? Math.max(0, Math.round(raw.totalScans))
+              : Object.keys(cleanSeen).length > 0
+              ? 1
+              : 0,
+          seenSymbols: cleanSeen,
+        };
+      }
+    } catch {
+      // ignore corrupt history and fall through to auto-seed
+    }
+  }
+
+  // Auto-seed from the existing last scan report so upgrading users immediately detect NEW companies
+  const prevScan = loadLastScanResultsReport();
+  if (prevScan && Array.isArray(prevScan.passedCompanies)) {
+    const seeded: Record<string, string> = {};
+    const stamp = prevScan.scannedAt || prevScan.date || new Date().toISOString();
+    for (const c of prevScan.passedCompanies) {
+      const sym = String(c?.symbol || "").trim().toUpperCase();
+      if (sym && !seeded[sym]) seeded[sym] = stamp;
+    }
+    return {
+      version: 1,
+      updatedAt: stamp,
+      totalScans: 1,
+      seenSymbols: seeded,
+    };
+  }
+
+  return {
+    version: 1,
+    updatedAt: "",
+    totalScans: 0,
+    seenSymbols: {},
+  };
+}
+
+export function saveScanHistory(history: Stage1ScanHistory): void {
+  ensureReportsDir();
+  writeFileAtomic(SCAN_HISTORY_FILE, JSON.stringify(history, null, 2) + "\n");
+}
+
+export function getKnownStage1Symbols(): {
+  seen: Set<string>;
+  hasPriorHistory: boolean;
+} {
+  const history = loadScanHistory();
+  const seen = new Set(Object.keys(history.seenSymbols));
+  const hasPriorHistory = history.totalScans > 0 || seen.size > 0;
+  return { seen, hasPriorHistory };
+}
+
+export function recordScanHistory(
+  passedSymbols: string[],
+  scannedAt: string = new Date().toISOString()
+): {
+  newSymbols: Set<string>;
+  hasPriorHistory: boolean;
+  history: Stage1ScanHistory;
+} {
+  const history = loadScanHistory();
+  const hasPriorHistory =
+    history.totalScans > 0 || Object.keys(history.seenSymbols).length > 0;
+  const newSymbols = new Set<string>();
+
+  for (const rawSym of passedSymbols) {
+    const sym = String(rawSym || "").trim().toUpperCase();
+    if (!sym) continue;
+    if (!Object.prototype.hasOwnProperty.call(history.seenSymbols, sym)) {
+      if (hasPriorHistory) {
+        newSymbols.add(sym);
+      }
+      history.seenSymbols[sym] = scannedAt;
+    }
+  }
+
+  history.totalScans += 1;
+  history.updatedAt = scannedAt;
+  saveScanHistory(history);
+
+  return { newSymbols, hasPriorHistory, history };
+}
+
 export interface DeepDivePromptOptions {
   refresh?: boolean;
   previousAsOfDate?: string;
+  fromStage2?: boolean;
+  stage2Tickers?: string[];
 }
 
 export function buildDeepDivePrompt(
@@ -1459,10 +1613,40 @@ export function buildDeepDivePrompt(
   const isBatch = tickers.length > 1;
   const primaryTicker = tickers[0];
   const isRefresh = Boolean(options?.refresh);
+  const fromStage2 = !isRefresh && Boolean(options?.fromStage2);
   const prevDate = String(options?.previousAsOfDate || "").trim();
-  const refreshNote = isRefresh
-    ? `\nFRESH DATA REFRESH${prevDate ? ` (PREVIOUS REPORT: ${prevDate})` : ""}:\n- Pull brand-new, up-to-date market prices, 52W ranges, technical levels, recent quarterly earnings, guidance changes, valuation multiples, and news as of ${today}.\n- Do NOT reuse outdated numbers or conclusions from any prior analysis; re-evaluate every section and gate from scratch.\n`
-    : "";
+
+  let dataFetchGuidance = "";
+  if (isRefresh) {
+    dataFetchGuidance = `\nFRESH DATA REFRESH${prevDate ? ` (PREVIOUS REPORT: ${prevDate})` : ""} (FETCH ALL DATA FRESH):\n- Fetch ALL brand-new, up-to-date market data from scratch as of ${today}: current price, 52W range, technicals (SMAs, RSI, returns, ATH), valuation multiples, peer comps, recent quarterly earnings, guidance changes, competitor market-share trends, user sentiment, insider/short data, and Global Fear & Greed score.\n- Do NOT reuse outdated numbers or conclusions from any prior analysis; re-evaluate every section and gate from scratch.\n`;
+  } else if (fromStage2) {
+    const suppliedStage2 = Array.isArray(options?.stage2Tickers)
+      ? new Set(
+          options.stage2Tickers
+            .map((t) => String(t || "").trim().toUpperCase())
+            .filter(Boolean)
+        )
+      : null;
+    const reuseTickers = suppliedStage2
+      ? tickers.filter((t) => suppliedStage2.has(t))
+      : tickers;
+    const freshTickers = suppliedStage2
+      ? tickers.filter((t) => !suppliedStage2.has(t))
+      : [];
+
+    if (reuseTickers.length > 0) {
+      const reuseLabel = reuseTickers.join(", ");
+      const freshLine =
+        freshTickers.length > 0
+          ? `\n- For ticker(s) NOT evaluated in Stage 2 (${freshTickers.join(", ")}): Fetch ALL verified, up-to-date market data, financials, technicals, valuation multiples, earnings history, moat/competitor share data, and news from scratch as of ${today}.`
+          : "";
+      dataFetchGuidance = `\nDATA REUSE VS. TARGETED FETCH (CONTINUING FROM STAGE 2):\n- For ${reuseTickers.length > 1 ? `tickers you just evaluated in Stage 2 earlier in this conversation (${reuseLabel})` : `${reuseLabel}, which you just evaluated in Stage 2 earlier in this conversation`}:\n  * REUSE (do NOT re-fetch): Stage 1 quantitative baseline metrics (Price, Market Cap, ROIC, Owner Earnings Yield, NetDebt/OE, 1Y Revenue Growth, 1Y Share Change, SBC/OCF) and the Stage 2 qualitative findings you already verified (core business & real operating profit pool, moat & Glass Cannon / switching-cost assessment, competitor market-share acceleration, 5Y Bull Case thesis, and Buffett quality lens).\n  * FETCH ONLY THE NEW WORKSHEET DATA not covered in Stage 2:\n    1) Snapshot & Valuation (Sec. 2): HQ, Founded/IPO, 52W range, avg volume, TTM/Fwd P/E, EV/EBIT, P/S, P/FCF, 5Y Beta, Fair Value Anchor / Street targets, Cash/share & BVPS, Reverse DCF implied growth, 10Y bond yield, 5Y historical avg multiples, and 2 direct peers' multiples.\n    2) Technicals (Sec. 3): Primary trendline, 50-DMA & 200-DMA, 14-day RSI, support/reclaim levels, 1M/3M/6M/1Y/3Y/5Y returns, and ATH + date.\n    3) Segments, Deep Financials & Capital Allocation (Sec. 4, 6, 7): Top 3 segments & sector unit KPIs, latest quarter revenue/GAAP NI/EPS, gross/operating margins, 3–5Y FCF/NI cash conversion, cash & current ratio, debt maturity wall & off-balance-sheet commitments, next earnings date & 3M/6M EPS revisions, 10Y earnings consistency, 3–5Y share count/splits/buyback prices, dividend status, $1 retained earnings test & M&A history.\n    4) Earnings, Sentiment & External Risks (Sec. 8, 9 & Gates): Last 5 quarterly earnings moves/triggers, historical drawdowns, user sentiment (Reddit/Trustpilot/App Store/G2), insider ownership & TTM open-market buys/sales, top institutional holders, Street Buy/Hold/Sell & 12M target, short interest & DTC, regulatory/tariff risks, and Global Fear & Greed score.\n  * Fallback: If you are starting in a brand-new chat without Stage 2 context above (or need sharper specifics for any field), fetch whatever is missing so every field is verified as of ${today}.${freshLine}\n`;
+    } else {
+      dataFetchGuidance = `\nFULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA):\n- No prior market-scan context has been supplied. Fetch ALL verified, up-to-date market data, financials, valuation multiples, peer comps, technicals (SMAs, RSI, returns, ATH), segments, last 5 earnings reactions, user sentiment, insider/short data, competitor market-share trends, and Global Fear & Greed score from scratch as of ${today}.\n`;
+    }
+  } else {
+    dataFetchGuidance = `\nFULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA):\n- No prior market-scan context has been supplied. Fetch ALL verified, up-to-date market data, financials, valuation multiples, peer comps, technicals (SMAs, RSI, returns, ATH), segments, last 5 earnings reactions, user sentiment, insider/short data, competitor market-share trends, and Global Fear & Greed score from scratch as of ${today}.\n`;
+  }
 
   const sharedRules = `================================================================================
 ANALYST POSTURE & MANDATORY RESEARCH RULES
@@ -1481,6 +1665,7 @@ ANALYST POSTURE & MANDATORY RESEARCH RULES
      * "At right price" — Wonderful business Buffett would gladly own, but today's valuation lacks margin of safety.
      * "No" — Buffett would pass ("Too Hard" pile, fragile/eroding moat, cyclical/commodity gamble, excessive SBC/debt, or weak capital allocation/governance). Stocks answering "No" do NOT advance forward to head-to-head stock comparison.
    - 10-YEAR MARKET CLOSURE TEST (HARD GATE — verdict.gates.tenYearClosure.answer): Must be strictly "Yes" or "No" (never "Maybe", "Conditional", or blank). Answer "Yes" ONLY if you would confidently hold this business untouched if the stock market closed for 10 years — durable moat, predictable decade-long earning power, sound balance sheet, and low disruption or cyclical-collapse risk. Answer "No" for boom-bust cyclicals, commodity peaks, fragile moats, high disruption risk, weak governance, or "Too Hard" pile businesses. ONLY stocks with 10-Year Market Closure Test = "Yes" AND "Would Buffett buy this?" ≠ "No" advance to head-to-head comparison.
+   - 85% MINIMUM 5-YEAR BULL CASE HURDLE (HARD UPSIDE GATE — thesis.bullCase5yPct): Estimate the realistic 5-year Bull Case total upside (%) from current price (grounded in realistic earnings/Owner Earnings compounding + sensible exit multiple). Minimum hurdle is **+85%**: if realistic 5-year Bull Case upside is **below 85%**, the stock **fails the upside hurdle** (do NOT rate it \`Buy Now\` or \`DCA\` — mark \`Pass\`, or \`Watchlist\` only if a substantially lower target entry unlocks ≥85% bull upside, and state the failure plainly in \`verdict.synthesis\`).
    - "-30% TOMORROW" SANITY CHECK (verdict.gates.drop20Sanity): Answer "Yes" or "No" — if this stock drops **30% next quarter on a scary headline**, is the business model sturdy enough to hold untouched for 10 years, or too fragile to sleep well?
    - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).${
      isBatch
@@ -1504,8 +1689,8 @@ ANALYST POSTURE & MANDATORY RESEARCH RULES
    - Section 4 (Business — Where the Real Profit Pool Lives):
      * Business model, maturity stage, key sector unit KPIs (NRR, SSS, DIO, etc.), single 5-year Core Question, B&M Circle of Competence & 10-Year Durability Gate (Yes/No), top 3 segments, and Optional ETF Check ("N/A — Individual Stock (Skipped)" for stocks).
      * **REAL PROFIT POOL TEST (CRITICAL):** Ignore vanity user counts or global volume. In \`modelAndCoreQuestion\` and \`segments\`, identify **which exact geography, product, or customer segment generates the bulk of operating profit**, and state bluntly whether *that specific profit engine* is protected or is the exact piece under attack.
-   - Section 5 (Thesis, Bruise vs. Decay & Inversion):
-     * 4 concrete Bull catalysts, 4 concrete Bear risks, and Munger's Inversion Test (realistic path to permanently lose 50%+ earning power in 5–10 years).
+   - Section 5 (Thesis, 85% Bull Hurdle, Bruise vs. Decay & Inversion):
+     * 4 concrete Bull catalysts, 4 concrete Bear risks, realistic **5-Year Bull Case Upside (%)** (\`bullCase5yPct\` as a plain number + brief math in \`bullCase5yNote\`, explicitly testing the **85% minimum** hurdle), and Munger's Inversion Test (realistic path to permanently lose 50%+ earning power in 5–10 years).
      * **TEMPORARY BRUISE VS. PERMANENT MOAT DECAY (CRITICAL):** Trailing financials are a rearview mirror. If the stock is down or cheap, explain what Wall Street is actually afraid of over the next 5–10 years, separate a **one-time solvable bruise** from **structural disruption or creeping moat erosion**, and actively **stress-test the bull case** in \`inversionTest\` / \`conclusion\` to pinpoint where it runs into a wall.
    - Section 6 (Financial Health, Hidden Cracks & B&M Scorecard):
      * Fill all 9 financial metric rows (latest figure + YoY/QoQ context) AND all 4 B&M Quality Scorecard rows (PASS / BORDERLINE / WATCH / FAIL + concrete metrics): (1) ROE, ROIC & Incremental ROIC (15% hurdle), (2) Owner Earnings Ex-SBC (separate Maintenance CapEx vs. Growth CapEx), (3) Financial Fortress (Net Debt/EBITDA < 2.0–2.5x, D/E <= 0.5, maturity wall, AND **major off-balance-sheet obligations** such as purchase/content/compute commitments, lease obligations, or guarantees), (4) 10-Year Earnings Consistency.
@@ -1514,8 +1699,9 @@ ANALYST POSTURE & MANDATORY RESEARCH RULES
      * 3–5Y share count trend, splits, buyback price discipline, dividend status/yield/payout, SBC % of OCF/FCF, and B&M $1 Retained Earnings Test & M&A discipline — explicitly state whether management is **staying disciplined or being dragged into defensive, lower-margin pivots or M&A just to protect market share**.
    - Section 8 (Earnings & Drawdowns):
      * Last 5 quarterly prints (newest first: quarter + date, post-earnings move %, primary trigger) and major historical drawdowns & recovery time.
-   - Section 9 (Moat, "Glass Cannon" Test, Sentiment, Governance & External Risks):
+   - Section 9 (Moat, Competitor Share Acceleration, "Glass Cannon" Test, Sentiment, Governance & External Risks):
      * Moat sources (Brand, Switching Costs, Network, Cost/Scale), rivals, >10% customer/supplier concentration & bubble check.
+     * **COMPETITOR MARKET-SHARE ACCELERATION CHECK (CRITICAL):** Explicitly check and show whether the company's direct competitors or emerging disruptors are **accelerating in taking up more market share** (compare recent 1–3Y revenue/unit/customer growth rates, win rates, and market-share trends of core rivals vs. this company). Set \`competitorShareTrend\` to strictly one of \`"No — holding/gaining share"\`, \`"Watch — rivals edging up"\`, or \`"Yes — rivals accelerating"\`, and back it up with concrete rival names and numbers in \`competitorShareDetail\`.
      * **"GLASS CANNON" & SWITCHING-COST TEST (CRITICAL):** In \`moatDetail\`, explicitly test (a) whether the business must spend huge money constantly (content, CapEx, customer subsidies, marketing/bidding wars) just to keep existing customers, and (b) how hard it is for customers to leave — can they click "unsubscribe" in 5 seconds, or are they physically, operationally, or deeply locked in?
      * Real user sentiment from Reddit/Trustpilot/App Store/G2 (Beloved / Mixed / Utility / Resented + praise & complaints); management candor, dropped disclosures, insider ownership % & TTM open-market buys vs sales; top institutional holders, Street Buy/Hold/Sell & 12M target, Short Interest % of float & Days to Cover; geopolitical/tariff/tax/regulatory risks; and position-sizing cap (Safe Core Bet vs. Sized Contrarian Bet Only).`;
 
@@ -1620,6 +1806,8 @@ ANALYST POSTURE & MANDATORY RESEARCH RULES
   "thesis": {
     "bull": ["Bull catalyst 1", "Bull catalyst 2", "Bull catalyst 3", "Bull catalyst 4"],
     "bear": ["Bear risk 1", "Bear risk 2", "Bear risk 3", "Bear risk 4"],
+    "bullCase5yPct": 110,
+    "bullCase5yNote": "Brief 5Y bull math (EPS/OE growth + exit multiple) & explicit PASS (>= 85%) or FAIL (< 85%) hurdle call.",
     "inversionTest": "Temporary bruise vs. permanent moat decay: what Wall Street fears over 5–10Y, where the bull case runs into a wall, and realistic path to lose 50%+ earning power.",
     "conclusion": "1–2 sentence risk/reward asymmetry, bruise-vs-decay call & #1 swing variable."
   },
@@ -1663,6 +1851,8 @@ ANALYST POSTURE & MANDATORY RESEARCH RULES
   "moatAndRisks": {
     "moatSources": ["Brand", "Switching Costs"],
     "moatDetail": "Glass Cannon test (must it spend huge recurring CapEx/content/subsidies to keep customers?), 5-second unsubscribe vs. deep operational lock-in, rivals, >10% customer/supplier concentration & bubble check",
+    "competitorShareTrend": "No — holding/gaining share | Watch — rivals edging up | Yes — rivals accelerating",
+    "competitorShareDetail": "Are competitors accelerating in taking up more market share? Name top rivals, compare recent growth/share trajectories, and state clearly whether share loss is accelerating.",
     "sentimentRating": "Beloved | Mixed / Utility | Resented",
     "sentimentDetail": "Reddit / Trustpilot / App Store / G2 praise & complaints",
     "governanceAndInsiders": "Candor, dropped disclosures, M&A discipline, insider ownership % & TTM open-market buys vs sales",
@@ -1675,7 +1865,7 @@ ANALYST POSTURE & MANDATORY RESEARCH RULES
   return isBatch
     ? `Act as a skeptical, Buffett-style equity analyst evaluating ALL ${tickers.length} companies below for a LARGE, concentrated 5–10 year position using verified, up-to-date financials and recent news as of ${today}. Assume every stock is guilty until proven innocent — no hype, no fence-sitting:
 ${tickers.map((t, idx) => `${idx + 1}. **${t}**`).join("\n")}
-${refreshNote}
+${dataFetchGuidance}
 ${sharedRules}
 
 ================================================================================
@@ -1684,7 +1874,7 @@ OUTPUT FORMAT (STRICT — MY APP IMPORTS ALL ${tickers.length} REPORTS DIRECTLY)
 Return ONLY a single valid JSON object inside one \`\`\`json code block containing ALL ${tickers.length} complete company reports in the "reports" array (in the order listed above: ${tickers.join(", ")}).
 - Do NOT output HTML, CSS, or any prose before or after the JSON block.
 - Do NOT include citation brackets like [1] or placeholder tokens.
-- Use plain numbers (no "$" or "%") for: currentPrice, fairValueAnchor, discountPct, targetPrice, currentVsTargetPct.
+- Use plain numbers (no "$" or "%") for: currentPrice, fairValueAnchor, discountPct, targetPrice, currentVsTargetPct, bullCase5yPct.
 - Every single element of "reports" MUST follow the exact full company schema below — zero omitted keys, zero abbreviations.
 
 \`\`\`json
@@ -1703,7 +1893,7 @@ ${singleReportSchema
 \`\`\`
 `
     : `Act as a skeptical, Buffett-style equity analyst evaluating **${primaryTicker}** for a LARGE, concentrated 5–10 year position using verified, up-to-date financials and recent news as of ${today}. Assume the stock is guilty until proven innocent — no hype, no fence-sitting.
-${refreshNote}
+${dataFetchGuidance}
 ${sharedRules}
 
 ================================================================================
@@ -1712,7 +1902,7 @@ OUTPUT FORMAT (STRICT — MY APP RENDERS THIS DIRECTLY INTO THE WORKSHEET)
 Return ONLY a single valid JSON object inside one \`\`\`json code block.
 - Do NOT output HTML, CSS, or any prose before or after the JSON block.
 - Do NOT include citation brackets like [1] or placeholder tokens.
-- Use plain numbers (no "$" or "%") for: currentPrice, fairValueAnchor, discountPct, targetPrice, currentVsTargetPct.
+- Use plain numbers (no "$" or "%") for: currentPrice, fairValueAnchor, discountPct, targetPrice, currentVsTargetPct, bullCase5yPct.
 
 \`\`\`json
 ${singleReportSchema}
@@ -1865,8 +2055,9 @@ STRICT FILE & SCHEMA RULES (DIRECTLY IMPORTABLE BY STONKS WATCHLIST)
 3. Set \`"target"\` to a plain positive number (no currency symbols, no commas, no quotes) representing the suggested buy price in each stock's native trading currency (matching its Yahoo Finance ticker symbol).
    - Use the exact suggested \`targetPrice\` from each company's deep-dive dossier below. Only adjust if a dossier is missing a numeric target price (in which case derive it from that dossier's Buy Zone / Fair Value Anchor).
 4. Set \`"symbol"\` to the exact Yahoo Finance ticker symbol shown above, and \`"label"\` to the clean company name.
-5. Suggested filename if you generate a downloadable file: \`stonks-watchlist-${today}.json\`.
-6. Return ONLY a single valid JSON object inside one \`\`\`json code block (or a downloadable \`.json\` file with the exact same JSON content) so I can drop the file or paste it straight into Stonks → Price watchlist → Share / Import.
+5. **NO WEB SEARCH / NO RE-FETCH:** Use ONLY the embedded deep-dive valuation and target-price reference data below (or your prior deep-dive analysis in this chat) — do NOT browse or re-fetch live stock prices.
+6. Suggested filename if you generate a downloadable file: \`stonks-watchlist-${today}.json\`.
+7. Return ONLY a single valid JSON object inside one \`\`\`json code block (or a downloadable \`.json\` file with the exact same JSON content) so I can drop the file or paste it straight into Stonks → Price watchlist → Share / Import.
 
 \`\`\`json
 {
@@ -1985,12 +2176,20 @@ export function buildCompactComparisonDossier(
     : [];
   if (bulls.length) lines.push(`Bull: ${bulls.join(" | ")}`);
   if (bears.length) lines.push(`Bear: ${bears.join(" | ")}`);
+  if (typeof thesis.bullCase5yPct === "number" && Number.isFinite(thesis.bullCase5yPct)) {
+    lines.push(`Bull5Y: +${thesis.bullCase5yPct}%${thesis.bullCase5yNote ? ` (${clipText(thesis.bullCase5yNote, 90)})` : ""}`);
+  }
   if (thesis.inversionTest) lines.push(`Inversion: ${clipText(thesis.inversionTest, maxStr)}`);
 
   const moatSrc = Array.isArray(moat.moatSources) ? moat.moatSources.join(", ") : "";
   lines.push(
     `Moat/Risks: Sources=[${clipText(moatSrc, 70)}] | Sentiment=${clipText(moat.sentimentRating, 30) || "—"} | ${clipText(moat.conclusion, maxStr)}`
   );
+  if (moat.competitorShareTrend || moat.competitorShareDetail) {
+    lines.push(
+      `CompetitorShare: ${clipText(moat.competitorShareTrend, 45) || "—"}${moat.competitorShareDetail ? ` — ${clipText(moat.competitorShareDetail, compactLevel === 0 ? 140 : 85)}` : ""}`
+    );
+  }
   if (compactLevel === 0 && earn.drawdowns) {
     lines.push(`Drawdowns: ${clipText(earn.drawdowns, 140)}`);
   }
@@ -2067,10 +2266,16 @@ export function buildComparisonPrompt(
   const strictBrevity = count >= 6;
 
   const isAllIn = focus === "allin" || focus === "portfolio";
+  const isEvaluateAll = focus === "all" || focus === "evaluate_all" || focus === "evaluate-all";
   const allInConfig = {
     label: "All-in single stock (100% conviction)",
     instruction:
       "If you had to go 100% ALL-IN into ONE single stock from this list and hold it for 5–10 years, pick the ONE stock with the highest conviction and state your exact certainty (0–100%) in that choice. Weigh its realistic 5-year upside, downside floor, and permanent-impairment risk against every other finalist — no splitting allowed.",
+  };
+  const evaluateAllConfig = {
+    label: "Evaluate all categories",
+    instruction:
+      "Give a simple, direct, decisive answer for ALL FOUR categories in one response: (1) Max 5Y upside, (2) Lowest risk, (3) All-in single stock (100% conviction + certainty %), and (4) Balanced (best risk-adjusted compounding).",
   };
   const focusMap: Record<string, { label: string; instruction: string }> = {
     balanced: {
@@ -2090,15 +2295,27 @@ export function buildComparisonPrompt(
     },
     allin: allInConfig,
     portfolio: allInConfig,
+    all: evaluateAllConfig,
+    evaluate_all: evaluateAllConfig,
+    "evaluate-all": evaluateAllConfig,
   };
   const chosenFocus = focusMap[focus] ?? focusMap.balanced;
 
   const symbolListStr = symbols.join(", ");
   const outputBudgetRule = strictBrevity
-    ? `- OUTPUT LENGTH BUDGET (CRITICAL — ${count} STOCKS): Keep EVERY text field ultra-concise (<= 14 words per field; exactly 2 short bullets <= 10 words each for "whatYouGain" and "whatYouGiveUp"; 2–3 sentences for "rationale"; 1–2 crisp sentences for "cashCheck.rationale"; 2 "flipTriggers"). In "verdict.allocation", list ONLY stocks receiving >0% allocation (or top 3 if Waiting). Emit compact valid JSON so your full reply finishes well inside your output token limit and NEVER truncates mid-JSON.`
+    ? `- OUTPUT LENGTH BUDGET (CRITICAL — ${count} STOCKS): Keep EVERY text field ultra-concise (<= 14 words per field; exactly 2 short bullets <= 10 words each for "whatYouGain" and "whatYouGiveUp"; 2–3 sentences for "rationale"; 1–2 crisp sentences for "cashCheck.rationale"; 1 crisp sentence per item in "categoryVerdicts" if present; 2 "flipTriggers"). In "verdict.allocation", list ONLY stocks receiving >0% allocation (or top 3 if Waiting). Emit compact valid JSON so your full reply finishes well inside your output token limit and NEVER truncates mid-JSON.`
     : `- OUTPUT LENGTH BUDGET: Keep every text field crisp and high-signal (1 concise sentence per field; 1–2 sentences for "cashCheck.rationale"; 2 concrete bullets each for "whatYouGain" and "whatYouGiveUp") so your full JSON reply completes cleanly without truncation.`;
 
-  const rule4Block = isAllIn
+  const rule4Block = isEvaluateAll
+    ? `4. SIMPLE ANSWER FOR ALL 4 CATEGORIES (\`"categoryVerdicts"\` — MANDATORY):
+   - Give a **simple, plain-English, decisive answer** for EVERY ONE of these 4 categories in \`"categoryVerdicts"\`:
+     1) **Max 5Y upside** (\`key: "upside"\`): Name the single winner with the highest realistic 5-year upside, its upside figure, and a simple 1-sentence reason why.
+     2) **Lowest risk** (\`key: "safety"\`): Name the safest capital-preservation winner (strongest fortress balance sheet, widest moat, smallest drawdown risk) and a simple 1-sentence reason why.
+     3) **All-in single stock** (\`key: "allin"\`): If forced to go 100% all-in into ONE stock for 5–10 years, name the single winner, give your exact certainty (\`certaintyPct\`: 0–100), and a simple 1-sentence reason why.
+     4) **Balanced** (\`key: "balanced"\`): Name the best overall risk-adjusted choice (single pick or simple % split) and a simple 1-sentence reason why.
+   - Keep each category's \`"answer"\` short, direct, and easy to act on (1 crisp sentence, no fluff).
+   - Also populate the top-level \`"verdict"\` with \`"decisionType": "All categories evaluated"\` (using the Balanced winner as \`winnerSymbol\` and a brief summary in \`headline\` / \`rationale\`) plus 2 concrete **Flip Triggers**.`
+    : isAllIn
     ? `4. ALL-IN SINGLE-STOCK VERDICT (100% CONCENTRATION + CERTAINTY):
    - Answer directly: **"If you were to go 100% all-in into ONE stock, which one would it be and with what certainty?"**
    - Do NOT split capital. Set \`"decisionType": "All-in single stock"\` and assign \`"allocationPct": 100\` to ONLY the single #1 winner in \`"verdict.allocation"\` (still note whether timing is \`Buy now\`, \`Staged DCA\`, or \`Wait for target\`).
@@ -2109,11 +2326,15 @@ export function buildComparisonPrompt(
    - Decide whether I should pick a **Single winner**, use a **Split allocation** (with exact percentages summing to 100% across the chosen stocks), or **Wait for better prices** on all of them.
    - Give 2 concrete **Flip Triggers**: what specific price drop or business event would make #2 overtake #1.`;
 
-  const numericFieldsList = isAllIn
-    ? "rank, allocationPct, certaintyPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice"
-    : "rank, allocationPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice";
+  const numericFieldsList =
+    "rank, allocationPct, certaintyPct, scoreOutOf100, upside5yBasePct, upside5yBaseCagrPct, upside5yBullPct, downsideRiskPct, targetPrice";
 
-  const verdictSchemaFields = isAllIn
+  const verdictSchemaFields = isEvaluateAll
+    ? `    "decisionType": "All categories evaluated",
+    "winnerSymbol": "${symbols[0]}",
+    "headline": "Crisp 1-sentence overall takeaway summarizing the winners across all 4 categories.",
+    "rationale": "2 sentences synthesizing how the finalists stack up across Max 5Y upside, Lowest risk, All-in single stock, and Balanced.",`
+    : isAllIn
     ? `    "decisionType": "All-in single stock",
     "winnerSymbol": "${symbols[0]}",
     "certaintyPct": 82,
@@ -2125,6 +2346,41 @@ export function buildComparisonPrompt(
     "headline": "Crisp 1-sentence bottom-line recommendation.",
     "rationale": "2–3 sentences synthesizing why this choice wins on risk-adjusted upside, quality, and timing vs. the other finalists.",`;
 
+  const categoryVerdictsSchemaBlock = isEvaluateAll
+    ? `  "categoryVerdicts": [
+    {
+      "key": "upside",
+      "category": "Max 5Y upside",
+      "winnerSymbol": "${symbols[0]}",
+      "keyMetric": "+115% 5Y bull / +14%/yr base",
+      "answer": "Simple 1-sentence answer stating why this stock wins on 5-year upside."
+    },
+    {
+      "key": "safety",
+      "category": "Lowest risk",
+      "winnerSymbol": "${symbols[0]}",
+      "keyMetric": "Low risk · -15% bear floor",
+      "answer": "Simple 1-sentence answer stating why this stock has the safest downside floor and widest moat."
+    },
+    {
+      "key": "allin",
+      "category": "All-in single stock",
+      "winnerSymbol": "${symbols[0]}",
+      "certaintyPct": 82,
+      "keyMetric": "82% certainty · 100% single pick",
+      "answer": "Simple 1-sentence answer naming the 100% all-in pick, why it wins overall, and the main risk keeping certainty below 100%."
+    },
+    {
+      "key": "balanced",
+      "category": "Balanced",
+      "winnerSymbol": "${symbols[0]}",
+      "keyMetric": "Best risk-adjusted · Buy / Watch",
+      "answer": "Simple 1-sentence answer naming the best balanced choice (or simple % split) and timing."
+    }
+  ],
+`
+    : "";
+
   const promptPrefix = `You are an institutional long-term equity allocator helping me decide between ${count} finalist companies (${symbolListStr}) that have already passed quantitative screening, full deep-dive research, the 10-Year Market Closure Test, and the "Would Buffett buy this?" gate.
 
 Date: ${today}
@@ -2134,16 +2390,18 @@ Focus rule: ${chosenFocus.instruction}
 ================================================================================
 MANDATORY HEAD-TO-HEAD COMPARISON RULES
 ================================================================================
-1. GROUND EVERYTHING IN THE COMPACT DEEP-DIVE DOSSIERS BELOW (GUILTY-UNTIL-PROVEN-INNOCENT):
+1. GROUND EVERYTHING IN THE COMPACT DEEP-DIVE DOSSIERS BELOW (GUILTY-UNTIL-PROVEN-INNOCENT & NO REDUNDANT RE-FETCHING):
+   - **DATA REUSE RULE (DO NOT RE-FETCH EXISTING DATA):** Every finalist's verified price, valuation anchor, target price, multiples, technicals, B&M scorecard, moat, competitor market-share trend, risks, and gates are already embedded in the Deep-Dive Dossiers below (and may also appear earlier in this chat). **REUSE these verified facts as given — do NOT run web searches to re-fetch prices, financials, multiples, or news already supplied.** Only do a targeted lookup if a specific dossier is missing a critical field needed to rank finalists fairly (e.g. a legacy report missing competitor share acceleration).
    - Compare every finalist side-by-side using the verified metrics, valuation anchors, target prices, margins of safety, technical timing, moats, balance sheets, risks, and **"Would Buffett buy this?"** verdicts provided below.
-   - Weight **"Would Buffett buy this?"**, **where the real operating profit pool lives** (protected vs. under attack), **Glass Cannon / switching-cost lock-in** (5-second unsubscribe vs. deep lock-in), and **Temporary Bruise vs. Permanent Moat Decay** heavily when ranking finalists.
+   - Weight **"Would Buffett buy this?"**, **where the real operating profit pool lives** (protected vs. under attack), **whether competitors are accelerating in taking up more market share**, **Glass Cannon / switching-cost lock-in** (5-second unsubscribe vs. deep lock-in), and **Temporary Bruise vs. Permanent Moat Decay** heavily when ranking finalists.
+   - **COMPETITOR MARKET-SHARE ACCELERATION CHECK:** For EACH finalist, explicitly state in \`"competitorShareAccel"\` whether direct competitors or disruptors are accelerating in taking up more market share (\`"No — holding/gaining share"\`, \`"Watch — rivals edging up"\`, or \`"Yes — rivals accelerating"\` + named rival & brief proof). Heavily penalize any company losing share at an accelerating pace.
    - Distinguish **Safe Core Bet** candidates (sturdy enough to hold untouched through a -30% scary headline for 10 years) from **Sized Contrarian Bet Only** names (cheap, but real 5–10Y disruption risk — never safe for a large concentrated or all-in position).
    - Do NOT fence-sit. Rank every finalist from #1 to #${count} with clear reasoning.
 
-2. EXPLICIT UPSIDE & DOWNSIDE RISK MODELING (5-YEAR HORIZON):
+2. EXPLICIT UPSIDE & DOWNSIDE RISK MODELING (5-YEAR HORIZON — 85% MINIMUM BULL HURDLE):
    - For EACH finalist, estimate realistic 5-year return scenarios from its CURRENT price (stating core EPS/Owner Earnings growth + ending multiple assumptions briefly):
      * Base Case 5Y Total Upside (%) and Annualized CAGR (%)
-     * Bull Case 5Y Total Upside (%)
+     * Bull Case 5Y Total Upside (%) — explicitly flag any finalist whose realistic 5Y Bull Case is under the **+85% minimum hurdle**
      * Bear / Downside Floor (%) — realistic 1–3 year drawdown or permanent-impairment risk if the bear case plays out
    - Assign a clear Risk Level ("Low" | "Moderate" | "Elevated" | "High") and state the #1 risk that could permanently impair capital.
 
@@ -2190,7 +2448,7 @@ ${verdictSchemaFields}
       "Second concrete condition that would change the ranking"
     ]
   },
-  "rankings": [
+${categoryVerdictsSchemaBlock}  "rankings": [
     {
       "rank": 1,
       "symbol": "${symbols[0]}",
@@ -2207,6 +2465,7 @@ ${verdictSchemaFields}
       "riskLevel": "Low | Moderate | Elevated | High",
       "biggestRisk": "Single biggest threat to permanent earning power.",
       "moatAndQuality": "Concise 1-line summary (ROIC, moat, balance sheet).",
+      "competitorShareAccel": "No — holding/gaining | Watch — rivals edging up | Yes — rivals accelerating (+ named rival)",
       "entryReadiness": "Buy now | Watch / near target | Wait — overpriced | Falling knife",
       "scoreOutOf100": 85,
       "bestFor": "Short 4–8 word summary of what this stock does best",
@@ -2353,6 +2612,7 @@ export interface StonksBackupBundle {
   settings: AppSettings;
   alerts: unknown;
   stage2: Stage2Report | null;
+  scanHistory?: Stage1ScanHistory | null;
   reports: BackupReportItem[];
   comparisons: BackupComparisonItem[];
 }
@@ -2416,6 +2676,7 @@ export function exportBackupBundle(
     settings,
     alerts: alertsStore.format === "array" ? alertsStore.list : alertsStore.root,
     stage2: loadStage2Report(),
+    scanHistory: existsSync(SCAN_HISTORY_FILE) ? loadScanHistory() : null,
     reports,
     comparisons,
   };
@@ -2476,6 +2737,32 @@ export function importBackupBundle(
     if (Array.isArray(s2.survivors)) {
       saveStage2Report(s2);
       restoredStage2 = true;
+    }
+  }
+
+  if (
+    rawPayload.scanHistory &&
+    typeof rawPayload.scanHistory === "object" &&
+    !Array.isArray(rawPayload.scanHistory)
+  ) {
+    const sh = rawPayload.scanHistory as Partial<Stage1ScanHistory>;
+    if (sh.seenSymbols && typeof sh.seenSymbols === "object" && !Array.isArray(sh.seenSymbols)) {
+      const cleanSeen: Record<string, string> = {};
+      for (const [sym, ts] of Object.entries(sh.seenSymbols)) {
+        const upper = String(sym || "").trim().toUpperCase();
+        if (upper) cleanSeen[upper] = String(ts || "");
+      }
+      saveScanHistory({
+        version: 1,
+        updatedAt: String(sh.updatedAt || new Date().toISOString()),
+        totalScans:
+          typeof sh.totalScans === "number" && Number.isFinite(sh.totalScans)
+            ? Math.max(0, Math.round(sh.totalScans))
+            : Object.keys(cleanSeen).length > 0
+            ? 1
+            : 0,
+        seenSymbols: cleanSeen,
+      });
     }
   }
 

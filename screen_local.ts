@@ -15,7 +15,11 @@ import {
   writeClipboardUtf8,
   writeFileAtomic,
 } from "./src/platform.ts";
-import { saveLastScanResultsReport } from "./src/reports.ts";
+import {
+  getKnownStage1Symbols,
+  recordScanHistory,
+  saveLastScanResultsReport,
+} from "./src/reports.ts";
 import {
   ASIA_TICKERS,
   EUROPE_TICKERS,
@@ -764,7 +768,7 @@ function saveSkippedReport(payload: {
   }
 }
 
-function toPassedEventPayload(c: RankedStock): Record<string, string> {
+function toPassedEventPayload(c: RankedStock): Record<string, unknown> {
   const roicTxt = c.roicAssetLight
     ? `>${c.roicPct.toFixed(1)}% (Asset-Light)`
     : `${c.roicPct.toFixed(1)}%`;
@@ -776,6 +780,7 @@ function toPassedEventPayload(c: RankedStock): Record<string, string> {
     roic: roicTxt,
     oeYield: `${c.oeYieldPct.toFixed(2)}%`,
     netDebtToOe: `${c.netDebtToOe.toFixed(2)}x`,
+    ...(c.isNew ? { isNew: true } : {}),
   };
 }
 
@@ -789,6 +794,7 @@ async function main() {
     process.argv.includes("--dividends=true");
   const resumeFlag = process.argv.includes("--resume");
   const today = isoDate(new Date());
+  const priorHistory = getKnownStage1Symbols();
 
   const cache = loadFundamentalsCache(FUNDAMENTALS_CACHE_FILE);
   let cacheDirty = false;
@@ -979,9 +985,15 @@ async function main() {
 
         if (ev.kind === "passed") {
           stats.passed++;
-          passed.push(ev.stock);
-          emitEvent("passed", { company: toPassedEventPayload(ev.stock) });
-          console.error(formatRankedRow(ev.stock));
+          const isNew =
+            priorHistory.hasPriorHistory &&
+            !priorHistory.seen.has(ev.stock.symbol.toUpperCase());
+          const stockWithFlag: RankedStock = isNew
+            ? { ...ev.stock, isNew: true }
+            : ev.stock;
+          passed.push(stockWithFlag);
+          emitEvent("passed", { company: toPassedEventPayload(stockWithFlag) });
+          console.error(formatRankedRow(stockWithFlag));
           currentIdx = i + bIdx + 1;
           persistNow();
         } else {
@@ -1088,7 +1100,17 @@ async function main() {
   clearCheckpoint();
 
   const scannedAt = new Date().toISOString();
-  const sortedPassed = [...passed].sort((a, b) => b.oeYieldPct - a.oeYieldPct);
+  const historyUpdate = recordScanHistory(
+    passed.map((c) => c.symbol),
+    scannedAt
+  );
+  const sortedPassed = [...passed]
+    .map((c) => ({
+      ...c,
+      isNew: historyUpdate.newSymbols.has(c.symbol.toUpperCase()),
+    }))
+    .sort((a, b) => b.oeYieldPct - a.oeYieldPct);
+  const newCount = sortedPassed.filter((c) => Boolean(c.isNew)).length;
   const promptText =
     sortedPassed.length > 0
       ? buildStage2Prompt(sortedPassed, today, includeDividends)
@@ -1115,17 +1137,20 @@ async function main() {
       includeDividends,
       totalScanned: universe.length,
       passedCount: sortedPassed.length,
+      newCount,
+      hasPriorHistory: historyUpdate.hasPriorHistory,
       skippedCount: skippedTickers.length,
       passedCompanies: sortedPassed.map((c) => {
         const p = toPassedEventPayload(c);
         return {
-          symbol: p.symbol,
-          region: p.region,
-          name: p.name,
-          price: p.price,
-          roic: p.roic,
-          oeYield: p.oeYield,
-          netDebtToOe: p.netDebtToOe,
+          symbol: String(p.symbol),
+          region: String(p.region),
+          name: String(p.name),
+          price: String(p.price),
+          roic: String(p.roic),
+          oeYield: String(p.oeYield),
+          netDebtToOe: String(p.netDebtToOe),
+          ...(c.isNew ? { isNew: true } : {}),
         };
       }),
       promptText,

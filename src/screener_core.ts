@@ -97,6 +97,7 @@ export interface RankedStock {
   preCapexYieldPct?: number;
   reinvestor?: boolean;
   reinvestorNote?: string;
+  isNew?: boolean;
 }
 
 export interface ScanCheckpoint {
@@ -1221,6 +1222,7 @@ export function formatRankedRow(c: RankedStock): string {
     : `${c.roicPct.toFixed(1)}%`;
   const tagParts = [c.region, `${c.periodLabel} as of ${c.asOf}`];
   if (c.reinvestor) tagParts.push("Reinvestor");
+  if (c.isNew) tagParts.push("NEW");
   const extraParts: string[] = [];
   if (typeof c.capexToOcfPct === "number" && Number.isFinite(c.capexToOcfPct) && c.reinvestor) {
     extraParts.push(`CapEx/OCF: ${c.capexToOcfPct.toFixed(0)}%`);
@@ -1272,23 +1274,31 @@ export function buildStage2Prompt(
   return [
     `# Stage 2 Qualitative Filter (Global) - ${today}`,
     ``,
-    `Act as a strict, skeptical, Buffett-style equity analyst using a guilty-until-proven-innocent standard (no hype, no fence-sitting), screening for candidates worthy of a large, concentrated 5–10 year position. Review the Stage 1 global survivors below (Global All-World ETF universe - ${dividendScopeText} evaluated on TTM financials where available).`,
+    `Act as a strict, skeptical, Buffett-style equity analyst using a guilty-until-proven-innocent standard (no hype, no fence-sitting), screening for candidates worthy of a large, concentrated 5–10 year position. Review the Stage 1 global survivors below (Global All-World ETF universe - ${dividendScopeText} evaluated on TTM financials where available). Companies tagged \`[NEW]\` are appearing in Stage 1 for the first time compared to prior scans.`,
+    ``,
+    `**DATA REUSE VS. TARGETED LOOKUP (SAVE TIME — DO NOT RE-FETCH STAGE 1 NUMBERS):**`,
+    `- **REUSE AS GIVEN (do NOT re-fetch):** Every company's Stage 1 quantitative snapshot listed below — Price, Market Cap, ROIC, Owner Earnings Yield, NetDebt/OE, 1Y Revenue Growth, 1Y Share Change, SBC/OCF, and Reinvestor CapEx/OCF notes — was just computed from primary Yahoo Finance / SEC filings. Trust these metrics as your baseline.`,
+    `- **FETCH ONLY NEW QUALITATIVE & FORWARD DATA:** Focus your research strictly on what Stage 1 cannot measure: core business model & real operating profit pool, moat & switching costs ("Glass Cannon" check), whether competitors are accelerating in taking market share, realistic 5-year Bull Case upside (85% minimum gate), recent disruption/AI/cyclical risks, and the "Would Buffett buy this?" quality test.`,
     ``,
     `Trailing financials are a rearview mirror. For each company, ask first why Wall Street might be pricing it cheaply over the next 5–10 years, and separate a **temporary solvable bruise** from **permanent moat decay**. Downgrade to **WATCH** or **FAIL** any company facing credible AI commoditization, seat-based SaaS compression, secular moat erosion, cyclical peak earnings, defensive lower-margin pivots/M&A, ${dividendRiskText}.`,
     ``,
-    `**"Glass Cannon", Switching Costs & Real Profit Pool Checks:**`,
+    `**"Glass Cannon", Switching Costs, Real Profit Pool & Competitor Share Checks:**`,
     `- **Glass Cannon & 5-Second Unsubscribe Test:** FAIL or downgrade businesses that must constantly burn huge money (content, CapEx, customer subsidies, marketing/bidding wars) just to retain existing customers, or where customers can click "unsubscribe" in 5 seconds without real physical, workflow, or operational lock-in.`,
     `- **Real Profit Pool:** Ignore vanity user counts or global volume — identify which specific geography, product, or customer segment drives the bulk of operating profit, and FAIL or downgrade if *that specific profit engine* is the piece under attack.`,
+    `- **Competitor Market-Share Acceleration Check (MANDATORY):** Actively check whether direct competitors or emerging disruptors are **accelerating in taking up more market share** (rivals growing meaningfully faster in core segments, rising customer switching/churn, or shrinking share over recent quarters/years). Show your finding in \`"competitorShareAccel"\` for every survivor, and **FAIL** or downgrade to **WATCH** if rivals are accelerating in taking share of the core profit pool.`,
+    ``,
+    `**85% Minimum 5-Year Bull Case Upside (HARD GATE — DO NOT PASS < 85% FORWARD):** For every candidate, estimate its realistic **5-year Bull Case total upside (%)** from today's price (grounded in realistic revenue/Owner Earnings compounding and a sensible exit multiple — no speculative hype). The 5-year Bull Case upside MUST be **at least +85% minimum** (\`bullCase5yPct >= 85\`). If a stock's realistic 5-year Bull Case is **under 85%**, it **FAILS** — drop it completely and **do NOT show it** anywhere in \`"survivors"\`.`,
     ``,
     `**"Would Buffett buy this?" Filter (HARD GATE — DO NOT PASS "NO" FORWARD):** For every candidate, explicitly apply Warren Buffett's test: *would Buffett want to own this entire business for 10+ years (at a fair price)?* Look for simple, understandable economics, a durable wide moat, predictable cash flows, honest/rational capital allocation, and resistance to disruption. If the answer to "Would Buffett buy this?" is **No** (speculative story, "Too Hard" pile, black-box/fragile tech, commodity/cyclical gamble, weak moat, or questionable governance), you MUST mark it **FAIL** and drop it completely from \`"survivors"\`. Only businesses where Buffett would buy (now or at the right price) may pass forward as **PASS** or **WATCH**.`,
     ``,
     `**Reinvestment & \`[Reinvestor]\` rule (CRITICAL):** Do **not** penalize a company solely because near-term margins, headline ROIC, or reported FCF are temporarily compressed by deliberate **high-ROI growth reinvestment** (such as logistics/fulfillment buildout, R&D, store/capacity expansion, or a consolidated fintech/lending arm like MercadoLibre's Mercado Pago adding loan-funding debt to the balance sheet). However, keep your skeptical standard: for any \`[Reinvestor]\` candidate (or heavy-CapEx survivor), explicitly test whether the spending is **value-creating growth CapEx** that compounds revenue and widens the moat (>15% incremental returns), OR **defensive / capital-intensive spending** (cyclical commodities, utilities, low-return expansion) just to stand still. **FAIL** defensive or low-ROI capital burners; **PASS** or **WATCH** only when unit economics, moat expansion, and historical capital allocation justify the reinvestment.`,
     ``,
     `Output rules (STRICT — my Stonks app parses your response directly):`,
-    `1. **DO NOT include any FAIL stocks** anywhere in your response. Drop them completely.`,
+    `1. **DO NOT include any FAIL stocks** (including any stock with a realistic 5-year Bull Case under 85%) anywhere in your response. Drop them completely.`,
     `2. Sort surviving stocks with **PASS** first, then **WATCH**.`,
     `3. Return **ONLY** a single valid JSON object inside one \`\`\`json code block — no prose before or after, no markdown tables, no citation tags.`,
-    `4. If zero stocks survive (all FAIL), return \`"survivors": []\`.`,
+    `4. Use a plain number (no "+" or "%") for \`"bullCase5yPct"\` (must be >= 85 for every included survivor).`,
+    `5. If zero stocks survive (all FAIL), return \`"survivors": []\`.`,
     ``,
     `Required JSON format:`,
     `\`\`\`json`,
@@ -1301,6 +1311,8 @@ export function buildStage2Prompt(
     `      "name": "Company Name",`,
     `      "field": "Industry / Sector",`,
     `      "verdict": "PASS",`,
+    `      "bullCase5yPct": 110,`,
+    `      "competitorShareAccel": "No — holding/gaining share (brief proof) | Watch — rivals edging up (...) | Yes — rivals accelerating (...)",`,
     `      "reason": "1 concise sentence explaining why the moat, durability, and valuation hold up (or why it is WATCH)."`,
     `    }`,
     `  ]`,

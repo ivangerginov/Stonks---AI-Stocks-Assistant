@@ -507,6 +507,8 @@ describe("gui.ts server integration", () => {
         includeDividends: false,
         totalScanned: 2114,
         passedCount: 2,
+        newCount: 1,
+        hasPriorHistory: true,
         skippedCount: 1,
         passedCompanies: [
           {
@@ -517,6 +519,7 @@ describe("gui.ts server integration", () => {
             roic: "51.4%",
             oeYield: "10.68%",
             netDebtToOe: "0.28x",
+            isNew: true,
           },
           {
             symbol: "CPRT",
@@ -537,9 +540,12 @@ describe("gui.ts server integration", () => {
     assert.equal(getRes.status, 200);
     const getJson = (await getRes.json()) as any;
     assert.equal(getJson.report.passedCount, 2);
+    assert.equal(getJson.report.newCount, 1);
+    assert.equal(getJson.report.hasPriorHistory, true);
     assert.equal(getJson.report.scannedAt, "2026-12-21T10:20:01.404Z");
     assert.equal(getJson.report.hasPrompt, true);
     assert.equal(getJson.report.passedCompanies.length, 2);
+    assert.equal(getJson.report.passedCompanies[0].isNew, true);
 
     const copyRes = await fetch(`${BASE_URL}/api/scan-results/copy`, {
       method: "POST",
@@ -560,7 +566,7 @@ describe("gui.ts server integration", () => {
     const afterDel = (await (await fetch(`${BASE_URL}/api/scan-results`)).json()) as any;
     assert.equal(afterDel.report, null);
 
-    // Fast deep-dive prompt endpoint (batches of 3)
+    // Fast deep-dive prompt endpoint (batches of 3 — standalone vs Stage 2 reuse)
     const ddPromptRes = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
       method: "POST",
       headers,
@@ -571,6 +577,17 @@ describe("gui.ts server integration", () => {
     assert.equal(ddPromptJson.ok, true);
     assert.deepEqual(ddPromptJson.tickers, ["ADBE", "CPRT", "NFLX"]);
     assert.ok(ddPromptJson.prompt.includes("ALL 3 companies"));
+    assert.ok(ddPromptJson.prompt.includes("FULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA)"));
+
+    const ddStage2Res = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ tickers: ["adbe", "cprt", "nflx"], fromStage2: true, stage2Tickers: ["ADBE", "CPRT"] }),
+    });
+    assert.equal(ddStage2Res.status, 200);
+    const ddStage2Json = (await ddStage2Res.json()) as any;
+    assert.ok(ddStage2Json.prompt.includes("DATA REUSE VS. TARGETED FETCH (CONTINUING FROM STAGE 2)"));
+    assert.ok(ddStage2Json.prompt.includes("NOT evaluated in Stage 2 (NFLX)"));
 
     const badDdPrompt = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
       method: "POST",
@@ -653,6 +670,60 @@ describe("gui.ts server integration", () => {
     assert.deepEqual(cmpPromptJson.excludedSymbols, ["SNDK", "XYZ"]);
     assert.equal(cmpPromptJson.prompt.includes("FINALIST 3: SNDK"), false);
     assert.equal(cmpPromptJson.prompt.includes("XYZ"), false);
+
+    // /api/compare/prompt supports Evaluate all ("all") category mode
+    const cmpAllRes = await fetch(`${BASE_URL}/api/compare/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ reportIds: [id1, id2], focus: "all" }),
+    });
+    assert.equal(cmpAllRes.status, 200);
+    const cmpAllJson = (await cmpAllRes.json()) as any;
+    assert.equal(cmpAllJson.focus, "all");
+    assert.ok(cmpAllJson.prompt.includes("Evaluate all categories"));
+    assert.ok(cmpAllJson.prompt.includes('"categoryVerdicts"'));
+    assert.ok(cmpAllJson.prompt.includes("Max 5Y upside"));
+    assert.ok(cmpAllJson.prompt.includes("Lowest risk"));
+    assert.ok(cmpAllJson.prompt.includes("All-in single stock"));
+    assert.ok(cmpAllJson.prompt.includes("Balanced"));
+
+    // /api/stage2 drops stocks with bullCase5yPct < 85 and preserves competitorShareAccel
+    const s2Res = await fetch(`${BASE_URL}/api/stage2`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        rawText: JSON.stringify({
+          type: "stonks_stage2",
+          date: "2026-12-24",
+          survivors: [
+            {
+              symbol: "CPRT",
+              name: "Copart",
+              field: "Industrials",
+              verdict: "PASS",
+              bullCase5yPct: 110,
+              competitorShareAccel: "No — holding/gaining share vs IAA",
+              reason: "Wide salvage duopoly moat.",
+            },
+            {
+              symbol: "SLOW",
+              name: "Slow Corp",
+              field: "Consumer",
+              verdict: "PASS",
+              bullCase5yPct: 70,
+              competitorShareAccel: "Watch — rivals edging up",
+              reason: "Solid business but upside below 85%.",
+            },
+          ],
+        }),
+      }),
+    });
+    assert.equal(s2Res.status, 200);
+    const s2Json = (await s2Res.json()) as any;
+    assert.equal(s2Json.report.survivors.length, 1);
+    assert.equal(s2Json.report.survivors[0].symbol, "CPRT");
+    assert.equal(s2Json.report.survivors[0].bullCase5yPct, 110);
+    assert.equal(s2Json.report.survivors[0].competitorShareAccel, "No — holding/gaining share vs IAA");
 
     // Rejects comparison when fewer than 2 stocks pass both gates
     const cmpTooFew = await fetch(`${BASE_URL}/api/compare/prompt`, {

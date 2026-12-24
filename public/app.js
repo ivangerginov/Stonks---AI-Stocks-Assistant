@@ -88,11 +88,13 @@
 
       var savedScanResultsPanel = document.getElementById("savedScanResultsPanel");
       var savedScanCountPill = document.getElementById("savedScanCountPill");
+      var savedScanNewPill = document.getElementById("savedScanNewPill");
       var savedScanAgeBadge = document.getElementById("savedScanAgeBadge");
       var savedScanMeta = document.getElementById("savedScanMeta");
       var savedScanCopyPromptBtn = document.getElementById("savedScanCopyPromptBtn");
       var savedScanClearBtn = document.getElementById("savedScanClearBtn");
       var savedScanTelemetry = document.getElementById("savedScanTelemetry");
+      var savedScanPassedList = document.getElementById("savedScanPassedList");
       var savedScanNextStep = document.getElementById("savedScanNextStep");
       var lastScanResultsData = null;
 
@@ -291,14 +293,31 @@
         if (!report) {
           savedScanResultsPanel.classList.remove("visible");
           setCollapsibleOpen(savedScanResultsPanel, false);
+          if (savedScanNewPill) savedScanNewPill.style.display = "none";
           savedScanTelemetry.innerHTML = "";
+          if (savedScanPassedList) savedScanPassedList.innerHTML = "";
           if (savedScanNextStep) savedScanNextStep.innerHTML = "";
           return;
         }
 
         var passedList = Array.isArray(report.passedCompanies) ? report.passedCompanies : [];
         var passedCount = Math.max(Number(report.passedCount || 0), passedList.length);
+        var newCount =
+          typeof report.newCount === "number" && Number.isFinite(report.newCount)
+            ? report.newCount
+            : passedList.filter(function (c) { return Boolean(c && c.isNew); }).length;
+        var hasPriorHistory = Boolean(report.hasPriorHistory);
+
         savedScanCountPill.textContent = passedCount + " passed Stage 1";
+        if (savedScanNewPill) {
+          if (newCount > 0) {
+            savedScanNewPill.style.display = "inline-flex";
+            savedScanNewPill.textContent = newCount + " NEW";
+            savedScanNewPill.title = "Never seen in any previous Stage 1 scan";
+          } else {
+            savedScanNewPill.style.display = "none";
+          }
+        }
 
         var age = getDataAgeInfo(report.scannedAt || report.date || "");
         if (age.badgeText) {
@@ -314,6 +333,13 @@
         if (report.regionLabel) metaBits.push(report.regionLabel);
         if (age.exact) metaBits.push("Saved " + age.exact);
         metaBits.push(report.includeDividends ? "Dividends included" : "Dividends excluded");
+        if (hasPriorHistory) {
+          metaBits.push(
+            newCount > 0
+              ? newCount + (newCount === 1 ? " new company" : " new companies") + " vs. all previous Stage 1 scans"
+              : "No new companies vs. previous Stage 1 scans"
+          );
+        }
         if (age.tier === "stale") {
           metaBits.push("Data is over a week old — consider running a fresh scan");
         }
@@ -331,6 +357,11 @@
           { label: "Market", value: marketTag, tone: "normal" },
           { label: "Scanned", value: report.totalScanned ? String(report.totalScanned) : "—", tone: "normal" },
           { label: "Passed Stage 1", value: String(passedCount), tone: passedCount > 0 ? "good" : "warn" },
+          {
+            label: "New vs. past scans",
+            value: hasPriorHistory ? String(newCount) : "Baseline",
+            tone: newCount > 0 ? "gold" : "normal"
+          },
           { label: "Skipped (no data)", value: String(report.skippedCount || 0), tone: "normal" }
         ];
         savedScanTelemetry.innerHTML = "";
@@ -348,6 +379,69 @@
           savedScanTelemetry.appendChild(pill);
         });
 
+        if (savedScanPassedList) {
+          savedScanPassedList.innerHTML = "";
+          if (passedList.length > 0) {
+            var ordered = passedList.slice().sort(function (a, b) {
+              return (b && b.isNew ? 1 : 0) - (a && a.isNew ? 1 : 0);
+            });
+            ordered.forEach(function (c) {
+              if (!c || !c.symbol) return;
+              var card = document.createElement("div");
+              card.className = "scan-passed-card" + (c.isNew ? " is-new" : "");
+
+              var head = document.createElement("div");
+              head.className = "scan-passed-head";
+
+              var left = document.createElement("div");
+              left.className = "scan-passed-title";
+              if (c.isNew) {
+                var nb = document.createElement("span");
+                nb.className = "new-badge mono";
+                nb.textContent = "NEW";
+                nb.title = "First time passing Stage 1 across all saved scans";
+                left.appendChild(nb);
+              }
+              var sym = document.createElement("strong");
+              sym.className = "mono";
+              sym.textContent = c.symbol;
+              left.appendChild(sym);
+              if (c.region) {
+                var reg = document.createElement("span");
+                reg.className = "cc-region";
+                reg.textContent = c.region;
+                left.appendChild(reg);
+              }
+              if (c.name && c.name !== c.symbol) {
+                var nm = document.createElement("span");
+                nm.className = "scan-passed-name";
+                nm.textContent = c.name;
+                left.appendChild(nm);
+              }
+              head.appendChild(left);
+
+              if (c.price) {
+                var pr = document.createElement("span");
+                pr.className = "mono scan-passed-price";
+                pr.textContent = c.price;
+                head.appendChild(pr);
+              }
+              card.appendChild(head);
+
+              var statsRow = document.createElement("div");
+              statsRow.className = "scan-passed-metrics mono";
+              var parts = [];
+              if (c.roic) parts.push("ROIC " + c.roic);
+              if (c.oeYield) parts.push("OE Yield " + c.oeYield);
+              if (c.netDebtToOe) parts.push("NetDebt/OE " + c.netDebtToOe);
+              statsRow.textContent = parts.join(" · ");
+              if (parts.length > 0) card.appendChild(statsRow);
+
+              savedScanPassedList.appendChild(card);
+            });
+          }
+        }
+
         if (savedScanNextStep) {
           savedScanNextStep.innerHTML = "";
           if (passedCount > 0 && report.hasPrompt) {
@@ -358,6 +452,7 @@
             txt.textContent =
               "Next step: Copy the Stage 2 prompt into Gemini to filter these " +
               passedCount + (passedCount === 1 ? " company" : " companies") +
+              (newCount > 0 ? " (" + newCount + " NEW)" : "") +
               ", then paste Gemini's JSON response in Step 3 below.";
             hintBar.appendChild(txt);
             savedScanNextStep.appendChild(hintBar);
@@ -876,6 +971,7 @@
       var DD_BATCH_SIZE = 3;
       var DD_QUEUE_STORAGE_KEY = "stonks-dd-batch-queue-v1";
       var ddBatchTickers = [];
+      var ddStage2SingleSymbol = null;
       var ddQueue = null;
 
       function chunkTickers(list, size) {
@@ -902,6 +998,8 @@
             JSON.stringify({
               active: Boolean(ddQueue.active),
               completed: Boolean(ddQueue.completed),
+              fromStage2: Boolean(ddQueue.fromStage2),
+              stage2Symbols: Array.isArray(ddQueue.stage2Symbols) ? ddQueue.stage2Symbols : [],
               allTickers: ddQueue.allTickers || [],
               batches: (ddQueue.batches || []).map(function (b) {
                 return {
@@ -983,10 +1081,17 @@
         ddQueue.busy = true;
         renderDeepDiveQueuePanel();
         try {
+          var payload = { tickers: tickersToUse };
+          if (ddQueue.fromStage2) {
+            payload.fromStage2 = true;
+            if (Array.isArray(ddQueue.stage2Symbols) && ddQueue.stage2Symbols.length > 0) {
+              payload.stage2Tickers = ddQueue.stage2Symbols;
+            }
+          }
           var res = await apiJson("/api/deep-dive/prompt", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tickers: tickersToUse })
+            body: JSON.stringify(payload)
           });
           if (res.prompt && navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(res.prompt).catch(function () {});
@@ -1121,7 +1226,8 @@
         }
       }
 
-      async function startDeepDiveBatchQueue(tickers) {
+      async function startDeepDiveBatchQueue(tickers, opts) {
+        var options = opts || {};
         var clean = parseTickersInput(Array.isArray(tickers) ? tickers.join(",") : String(tickers || ""));
         if (clean.length === 0) {
           showToast("Select or add companies first", "error");
@@ -1131,6 +1237,8 @@
         ddQueue = {
           active: true,
           completed: false,
+          fromStage2: Boolean(options.fromStage2),
+          stage2Symbols: Array.isArray(options.stage2Symbols) ? options.stage2Symbols.slice() : [],
           allTickers: clean,
           batches: chunks.map(function (group, idx) {
             return {
@@ -1264,7 +1372,8 @@
               { key: "balanced", label: "Balanced" },
               { key: "upside", label: "Max 5Y upside" },
               { key: "safety", label: "Lowest risk" },
-              { key: "allin", label: "All-in single stock" }
+              { key: "allin", label: "All-in single stock" },
+              { key: "all", label: "Evaluate all" }
             ].forEach(function (opt) {
               var b = el("button", "pill-opt" + (compareState.focus === opt.key ? " active" : ""), opt.label);
               b.type = "button";
@@ -1497,6 +1606,8 @@
             ddQueue = {
               active: Boolean(parsed.active),
               completed: Boolean(parsed.completed),
+              fromStage2: Boolean(parsed.fromStage2),
+              stage2Symbols: Array.isArray(parsed.stage2Symbols) ? parsed.stage2Symbols : [],
               allTickers: Array.isArray(parsed.allTickers) ? parsed.allTickers : [],
               batches: parsed.batches,
               activeIdx: Math.max(0, Math.min(Number(parsed.activeIdx || 0), parsed.batches.length - 1)),
@@ -1640,9 +1751,11 @@
         }
       }
 
-      function openAnalyzeFor(symbol, companyName) {
+      function openAnalyzeFor(symbol, companyName, opts) {
+        var options = opts || {};
         var clean = String(symbol || "").trim().toUpperCase();
         ddBatchTickers = [];
+        ddStage2SingleSymbol = options.fromStage2 ? clean : null;
         ddBatchSavedBar.classList.remove("visible");
         deepDiveTicker.value = clean;
         qaSymbol.value = clean;
@@ -1658,19 +1771,20 @@
         navigate("analyze");
       }
 
-      function openAnalyzeBatch(tickers, autoRun) {
+      function openAnalyzeBatch(tickers, autoRun, opts) {
         var cleanList = parseTickersInput(Array.isArray(tickers) ? tickers.join(",") : String(tickers || ""));
         if (cleanList.length === 0) {
           showToast("Select or add at least 1 company first", "error");
           return;
         }
+        ddStage2SingleSymbol = null;
         ddBatchSavedBar.classList.remove("visible");
         ddBatchTickers = cleanList.slice();
         deepDiveTicker.value = "";
         renderDeepDiveBatchTray();
         syncQuickAddHint();
         syncAnalyzeHandoff();
-        startDeepDiveBatchQueue(cleanList);
+        startDeepDiveBatchQueue(cleanList, opts);
       }
 
       function openTargetFor(symbol) {
@@ -1911,7 +2025,7 @@
               ? "Deep-dive all " + baseSymbols.length + " (" + allBatchCount + " batches) →"
               : "Deep-dive all " + baseSymbols.length + " →";
           runAllBatchesBtn.addEventListener("click", function () {
-            openAnalyzeBatch(baseSymbols, true);
+            openAnalyzeBatch(baseSymbols, true, { fromStage2: true, stage2Symbols: baseSymbols });
           });
           right.appendChild(runAllBatchesBtn);
         }
@@ -1927,7 +2041,7 @@
               ? "Deep-dive selected (" + selectedList.length + " · " + selBatches + " batches) →"
               : "Deep-dive selected (" + selectedList.length + ") →";
           runBatchBtn.addEventListener("click", function () {
-            openAnalyzeBatch(selectedList, true);
+            openAnalyzeBatch(selectedList, true, { fromStage2: true, stage2Symbols: baseSymbols });
           });
           right.appendChild(runBatchBtn);
         }
@@ -2472,11 +2586,18 @@
           renderDeepDiveBatchTray();
         }
         syncAnalyzeHandoff();
+        var useStage2Reuse = Boolean(
+          list.length === 1 &&
+          ddStage2SingleSymbol &&
+          list[0] === ddStage2SingleSymbol
+        );
+        ddStage2SingleSymbol = null;
         startTask({
           action: "deep_dive",
           tickers: list,
           ticker: list[0],
-          saveFile: false
+          saveFile: false,
+          fromStage2: useStage2Reuse
         });
       });
 
@@ -4109,6 +4230,15 @@
         });
         stage2ResultsHost.appendChild(batchBar);
 
+        var newScanSyms = {};
+        if (lastScanResultsData && Array.isArray(lastScanResultsData.passedCompanies)) {
+          lastScanResultsData.passedCompanies.forEach(function (pc) {
+            if (pc && pc.isNew && pc.symbol) {
+              newScanSyms[String(pc.symbol).toUpperCase()] = true;
+            }
+          });
+        }
+
         var list = document.createElement("div");
         list.className = "stage2-list";
         survivors.forEach(function (item) {
@@ -4140,6 +4270,13 @@
           sym.style.fontSize = "15px";
           sym.textContent = item.symbol;
           top.appendChild(pill);
+          if (newScanSyms[String(item.symbol || "").toUpperCase()]) {
+            var s2New = document.createElement("span");
+            s2New.className = "new-badge mono";
+            s2New.textContent = "NEW";
+            s2New.title = "First time passing Stage 1 across all saved scans";
+            top.appendChild(s2New);
+          }
           top.appendChild(sym);
 
           if (item.name) {
@@ -4155,6 +4292,13 @@
             fld.textContent = item.field;
             top.appendChild(fld);
           }
+          var bullNum = Number(item.bullCase5yPct);
+          if (item.bullCase5yPct !== undefined && item.bullCase5yPct !== null && Number.isFinite(bullNum)) {
+            var bullPill = document.createElement("span");
+            bullPill.className = "stage2-bull-pill mono";
+            bullPill.textContent = "5Y Bull: " + (bullNum >= 0 ? "+" : "") + Math.round(bullNum) + "%";
+            top.appendChild(bullPill);
+          }
           main.appendChild(top);
 
           if (item.reason) {
@@ -4164,13 +4308,23 @@
             main.appendChild(r);
           }
 
+          if (item.competitorShareAccel) {
+            var csLine = document.createElement("div");
+            csLine.className = "competitor-share-line share-" + competitorShareTone(item.competitorShareAccel);
+            var csLbl = document.createElement("strong");
+            csLbl.textContent = "Competitors taking share: ";
+            csLine.appendChild(csLbl);
+            csLine.appendChild(document.createTextNode(String(item.competitorShareAccel)));
+            main.appendChild(csLine);
+          }
+
           var ddBtn = document.createElement("button");
           ddBtn.type = "button";
           ddBtn.className = "btn btn-primary btn-sm";
           ddBtn.textContent = "Deep-dive →";
           ddBtn.addEventListener("click", function (ev) {
             ev.stopPropagation();
-            openAnalyzeFor(item.symbol, item.name);
+            openAnalyzeFor(item.symbol, item.name, { fromStage2: true });
           });
 
           card.addEventListener("click", function () {
@@ -5094,6 +5248,21 @@
         return "risk-moderate";
       }
 
+      function competitorShareTone(text) {
+        var s = String(text || "").trim().toLowerCase();
+        if (!s) return "neutral";
+        if (/^yes\b/.test(s) || (s.indexOf("accelerat") >= 0 && !/^no\b/.test(s))) {
+          return "accel";
+        }
+        if (/^watch\b/.test(s) || s.indexOf("edg") >= 0 || s.indexOf("mixed") >= 0) {
+          return "watch";
+        }
+        if (/^no\b/.test(s) || s.indexOf("holding") >= 0 || s.indexOf("gaining") >= 0 || s.indexOf("stable") >= 0) {
+          return "safe";
+        }
+        return "neutral";
+      }
+
       function cashCheckTone(cc) {
         if (!cc) return "caution";
         var rec = String(typeof cc === "string" ? cc : (cc.recommendation || "")).toLowerCase();
@@ -5236,6 +5405,55 @@
         }
         compareResultHost.appendChild(banner);
 
+        // 1B. All-Category Simple Verdicts (when "Evaluate all" focus is used)
+        var catVerdicts = Array.isArray(cmp.categoryVerdicts)
+          ? cmp.categoryVerdicts
+          : (Array.isArray(verd.categoryVerdicts) ? verd.categoryVerdicts : []);
+        if (catVerdicts.length) {
+          var catPanel = el("div", "panel compare-categories-panel");
+          var catPanelHead = el("div", "settings-panel-head");
+          var catPanelCopy = el("div");
+          catPanelCopy.appendChild(el("h3", "help-section-title", "Simple answers across all 4 categories"));
+          catPanelCopy.appendChild(
+            el("span", "setting-hint", "Direct winner for Max 5Y upside, Lowest risk, All-in single stock, and Balanced")
+          );
+          catPanelHead.appendChild(catPanelCopy);
+          catPanel.appendChild(catPanelHead);
+
+          var catGrid = el("div", "compare-categories-grid");
+          catVerdicts.forEach(function (cv) {
+            if (!cv || typeof cv !== "object") return;
+            var card = el("div", "compare-category-card");
+            var head = el("div", "compare-category-head");
+            head.appendChild(el("span", "compare-category-label", String(cv.category || cv.key || "Category")));
+
+            var badges = el("div", "compare-category-badges");
+            if (cv.winnerSymbol) {
+              badges.appendChild(
+                el("span", "compare-winner-badge mono", "★ " + String(cv.winnerSymbol).toUpperCase())
+              );
+            }
+            var cvCert = Number(cv.certaintyPct);
+            if (cv.certaintyPct !== undefined && cv.certaintyPct !== null && Number.isFinite(cvCert)) {
+              badges.appendChild(
+                el("span", "compare-certainty-badge mono", Math.round(cvCert) + "% certainty")
+              );
+            }
+            head.appendChild(badges);
+            card.appendChild(head);
+
+            if (cv.keyMetric) {
+              card.appendChild(el("div", "compare-category-metric mono", String(cv.keyMetric)));
+            }
+            if (cv.answer) {
+              card.appendChild(el("p", "compare-category-answer", String(cv.answer)));
+            }
+            catGrid.appendChild(card);
+          });
+          catPanel.appendChild(catGrid);
+          compareResultHost.appendChild(catPanel);
+        }
+
         // Compute scale max for upside/downside bars
         var maxUp = 50;
         var maxDown = 25;
@@ -5369,6 +5587,13 @@
             var br = el("p", "rule-desc", "Biggest risk: " + r.biggestRisk);
             card.appendChild(br);
           }
+          if (r.competitorShareAccel) {
+            var csCmp = el("div", "competitor-share-line share-" + competitorShareTone(r.competitorShareAccel));
+            var csCmpStrong = el("strong", null, "Competitors taking share: ");
+            csCmp.appendChild(csCmpStrong);
+            csCmp.appendChild(document.createTextNode(String(r.competitorShareAccel)));
+            card.appendChild(csCmp);
+          }
 
           // Tradeoffs: What you gain vs. What you give up
           var tCols = el("div", "tradeoff-cols");
@@ -5409,9 +5634,12 @@
           var tf = el("div", "table-frame");
           tf.style.border = "none";
           tf.style.borderRadius = "0";
+          var hasCompetitorCol = rankings.some(function (r) { return Boolean(r.competitorShareAccel); });
           var tbl = el("table", "watchlist-table");
           tbl.innerHTML =
-            "<thead><tr><th>Stock</th><th>Price &amp; margin of safety</th><th>5Y base / bull</th><th>Downside &amp; risk</th><th>Moat &amp; quality</th><th>Entry readiness</th></tr></thead>";
+            "<thead><tr><th>Stock</th><th>Price &amp; margin of safety</th><th>5Y base / bull</th><th>Downside &amp; risk</th><th>Moat &amp; quality</th>" +
+            (hasCompetitorCol ? "<th>Rivals taking share?</th>" : "") +
+            "<th>Entry readiness</th></tr></thead>";
           var tb = el("tbody");
           rankings.forEach(function (r) {
             var tr = document.createElement("tr");
@@ -5441,6 +5669,10 @@
             tr.appendChild(upTd);
             tr.appendChild(dnTd);
             tr.appendChild(moatTd);
+            if (hasCompetitorCol) {
+              var csTd = el("td", "competitor-share-cell share-" + competitorShareTone(r.competitorShareAccel), r.competitorShareAccel || "—");
+              tr.appendChild(csTd);
+            }
             tr.appendChild(entryTd);
             tb.appendChild(tr);
           });

@@ -468,6 +468,17 @@ const server = createServer(async (req, res) => {
         )
         .map((item) => {
           const vRaw = String(item.verdict ?? "WATCH").trim().toUpperCase();
+          const rawBull = item.bullCase5yPct;
+          let bullCase5yPct: number | null = null;
+          if (typeof rawBull === "number" && Number.isFinite(rawBull)) {
+            bullCase5yPct = rawBull;
+          } else if (typeof rawBull === "string" && rawBull.trim()) {
+            const parsedBull = Number(rawBull.replace(/[+%,\s]/g, ""));
+            if (Number.isFinite(parsedBull)) bullCase5yPct = parsedBull;
+          }
+          const competitorShareAccel = String(
+            item.competitorShareAccel ?? ""
+          ).trim();
           return {
             symbol: String(item.symbol ?? "").trim().toUpperCase(),
             name: String(item.name ?? "").trim(),
@@ -478,11 +489,16 @@ const server = createServer(async (req, res) => {
                 : vRaw === "FAIL"
                 ? ("FAIL" as any)
                 : ("WATCH" as const),
+            ...(bullCase5yPct !== null ? { bullCase5yPct } : {}),
+            ...(competitorShareAccel ? { competitorShareAccel } : {}),
             reason: String(item.reason ?? "").trim(),
           };
         })
         .filter(
-          (s) => Boolean(s.symbol) && (s.verdict === "PASS" || s.verdict === "WATCH")
+          (s) =>
+            Boolean(s.symbol) &&
+            (s.verdict === "PASS" || s.verdict === "WATCH") &&
+            (s.bullCase5yPct === undefined || s.bullCase5yPct >= 85)
         );
 
       survivors.sort((a, b) =>
@@ -526,6 +542,11 @@ const server = createServer(async (req, res) => {
           includeDividends: report.includeDividends,
           totalScanned: report.totalScanned,
           passedCount: report.passedCount,
+          newCount:
+            typeof report.newCount === "number"
+              ? report.newCount
+              : report.passedCompanies.filter((c) => Boolean(c.isNew)).length,
+          hasPriorHistory: Boolean(report.hasPriorHistory),
           skippedCount: report.skippedCount,
           passedCompanies: report.passedCompanies,
           hasPrompt: Boolean(report.promptText && report.promptText.trim()),
@@ -601,6 +622,12 @@ const server = createServer(async (req, res) => {
       }
 
       const refresh = Boolean(body.refresh);
+      const fromStage2 = !refresh && Boolean(body.fromStage2);
+      const stage2Tickers = Array.isArray(body.stage2Tickers)
+        ? body.stage2Tickers
+            .map((t) => String(t ?? "").trim().toUpperCase())
+            .filter(Boolean)
+        : undefined;
       const previousAsOfDate =
         typeof body.previousAsOfDate === "string"
           ? body.previousAsOfDate.trim()
@@ -608,6 +635,8 @@ const server = createServer(async (req, res) => {
       const prompt = buildDeepDivePrompt(tickers, undefined, {
         refresh,
         previousAsOfDate,
+        fromStage2,
+        stage2Tickers,
       });
       writeFileAtomic(LATEST_DEEP_DIVE_PROMPT_FILE, prompt);
       let clipboardCopied = true;
@@ -1305,7 +1334,10 @@ const server = createServer(async (req, res) => {
           return;
         }
         const saveFile = Boolean(body.saveFile);
-        const args = saveFile ? [...tickers, "--file"] : [...tickers];
+        const fromStage2 = Boolean(body.fromStage2);
+        const args = [...tickers];
+        if (saveFile) args.push("--file");
+        if (fromStage2) args.push("--from-stage2");
         const job = jobs.startScriptJob("deep_dive", args, {
           ticker: tickers[0],
           tickers,

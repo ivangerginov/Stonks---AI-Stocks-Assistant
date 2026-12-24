@@ -466,16 +466,22 @@ describe("region filtering, stage 2 prompt, and fundamentals cache", () => {
           capexToOcfPct: 12,
           reinvestor: true,
           reinvestorNote: "ROIC 10.4% (growth reinvestment) while Rev +45.1%",
+          isNew: true,
         },
       ],
       "2026-12-21",
       false
     );
     assert.match(prompt, /Asset-Light/);
-    assert.match(prompt, /\[SA \| TTM as of 2026-09-30 \| Reinvestor\]/);
+    assert.match(prompt, /\[SA \| TTM as of 2026-09-30 \| Reinvestor \| NEW\]/);
     assert.match(prompt, /1 standard, 1 Reinvestor/);
+    assert.match(prompt, /DATA REUSE VS\. TARGETED LOOKUP/i);
     assert.match(prompt, /value-creating growth CapEx/i);
     assert.match(prompt, /Would Buffett buy this\?/i);
+    assert.match(prompt, /85% Minimum 5-Year Bull Case/i);
+    assert.match(prompt, /"bullCase5yPct"/);
+    assert.match(prompt, /Competitor Market-Share Acceleration/i);
+    assert.match(prompt, /"competitorShareAccel"/);
     assert.match(prompt, /Glass Cannon/i);
     assert.match(prompt, /Real Profit Pool/i);
     assert.match(prompt, /temporary solvable bruise/i);
