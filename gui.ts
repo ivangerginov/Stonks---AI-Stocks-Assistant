@@ -52,11 +52,17 @@ import {
   type ShareableAlert,
   type WatchlistMergeItem,
 } from "./src/alerts_store.ts";
-import { refreshWatchlistPrices } from "./src/market_data.ts";
+import {
+  fetchDeepDiveMarketPack,
+  fetchLatestPrice,
+  formatLocalMarketDataPack,
+  refreshWatchlistPrices,
+} from "./src/market_data.ts";
 import { createJobManager } from "./src/job_runner.ts";
 import {
   buildComparisonPrompt,
   buildDeepDivePrompt,
+  buildNewOnlyStage2PromptFromReport,
   buildWatchlistAlertsPrompt,
   exportBackupBundle,
   extractDeepDiveObjectsFromAiText,
@@ -72,6 +78,8 @@ import {
   loadComparisonDossier,
   loadLastScanResultsReport,
   loadLastScanSkippedReport,
+  loadPreviousReportDiffContext,
+  loadStage1AndStage2Context,
   loadStage2Report,
   renderDeepDiveJsonAsHtml,
   safeFileId,
@@ -556,25 +564,43 @@ const server = createServer(async (req, res) => {
     }
 
     if (method === "POST" && pathname === "/api/scan-results/copy") {
+      const body = await readJsonBody(req);
+      const newOnly = Boolean(body.newOnly);
       const report = loadLastScanResultsReport();
-      const text = report?.promptText?.trim() ?? "";
-      if (!report || !text) {
+      const baseText = report?.promptText?.trim() ?? "";
+      if (!report || !baseText) {
         sendJson(res, 404, {
           error: "No saved market scan prompt is available to copy.",
         });
         return;
       }
+
+      let finalPrompt = report.promptText;
+      let countToReport = report.passedCount;
+      if (newOnly) {
+        const filtered = buildNewOnlyStage2PromptFromReport(report);
+        if (!filtered) {
+          sendJson(res, 400, {
+            error: "There are no NEW companies in the latest Stage 1 scan.",
+          });
+          return;
+        }
+        finalPrompt = filtered.prompt;
+        countToReport = filtered.newCount;
+      }
+
       let clipboardCopied = true;
       try {
-        writeClipboardUtf8(report.promptText);
+        writeClipboardUtf8(finalPrompt);
       } catch {
         clipboardCopied = false;
       }
       sendJson(res, 200, {
         ok: true,
-        text: report.promptText,
-        chars: report.promptText.length,
-        passedCount: report.passedCount,
+        newOnly,
+        text: finalPrompt,
+        chars: finalPrompt.length,
+        passedCount: countToReport,
         scannedAt: report.scannedAt,
         clipboardCopied,
       });
@@ -632,11 +658,23 @@ const server = createServer(async (req, res) => {
         typeof body.previousAsOfDate === "string"
           ? body.previousAsOfDate.trim()
           : undefined;
+      const localPack = await fetchDeepDiveMarketPack(tickers);
+      const localDataPackText = formatLocalMarketDataPack(localPack);
+      const stage12ContextText = fromStage2
+        ? loadStage1AndStage2Context(stage2Tickers ?? tickers)
+        : undefined;
+      const previousReportContextText =
+        refresh && tickers.length === 1
+          ? loadPreviousReportDiffContext(tickers[0])
+          : undefined;
       const prompt = buildDeepDivePrompt(tickers, undefined, {
         refresh,
         previousAsOfDate,
         fromStage2,
         stage2Tickers,
+        localDataPackText,
+        stage12ContextText,
+        previousReportContextText,
       });
       writeFileAtomic(LATEST_DEEP_DIVE_PROMPT_FILE, prompt);
       let clipboardCopied = true;
@@ -650,6 +688,7 @@ const server = createServer(async (req, res) => {
         ok: true,
         tickers,
         refresh,
+        hasLocalDataPack: Boolean(localDataPackText),
         prompt,
         chars: prompt.length,
         clipboardCopied,
@@ -849,7 +888,28 @@ const server = createServer(async (req, res) => {
       }
 
       const focus = String(body.focus ?? "balanced").toLowerCase();
-      const prompt = buildComparisonPrompt(eligibleDossiers, focus);
+      const livePrices: Record<string, { price: number; currency: string }> = {};
+      if (process.env.STONKS_SKIP_LIVE_FETCH !== "1") {
+        await Promise.all(
+          eligibleDossiers.map(async (d) => {
+            const sym = d.summary.symbol.toUpperCase();
+            try {
+              const latest = await fetchLatestPrice(sym, 5_000);
+              if (latest && Number.isFinite(latest.price) && latest.price > 0) {
+                livePrices[sym] = {
+                  price: latest.price,
+                  currency: latest.currency,
+                };
+              }
+            } catch {
+              // ignore individual quote failure
+            }
+          })
+        );
+      }
+      const prompt = buildComparisonPrompt(eligibleDossiers, focus, {
+        livePrices,
+      });
       let clipboardCopied = true;
       try {
         writeClipboardUtf8(prompt);
@@ -863,6 +923,7 @@ const server = createServer(async (req, res) => {
         chars: prompt.length,
         symbols: eligibleDossiers.map((d) => d.summary.symbol),
         excludedSymbols,
+        livePriceCount: Object.keys(livePrices).length,
         focus,
         clipboardCopied,
       });

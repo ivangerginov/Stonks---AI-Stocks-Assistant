@@ -61,6 +61,7 @@ before(async () => {
       ...process.env,
       PORT: String(PORT),
       STONKS_DATA_DIR: tempDir,
+      STONKS_SKIP_LIVE_FETCH: "1",
     },
     stdio: "pipe",
   });
@@ -531,7 +532,7 @@ describe("gui.ts server integration", () => {
             netDebtToOe: "-1.48x",
           },
         ],
-        promptText: "# Stage 2 Qualitative Filter\n- **ADBE**\n- **CPRT**\n",
+        promptText: "# Stage 2 Qualitative Filter\n\n## Stage 1 Survivors (2)\n- **ADBE** [US | NEW] (Adobe)\n- **CPRT** [US] (Copart)\n",
       }),
       "utf-8"
     );
@@ -556,6 +557,19 @@ describe("gui.ts server integration", () => {
     const copyJson = (await copyRes.json()) as any;
     assert.equal(copyJson.ok, true);
     assert.ok(copyJson.text.includes("ADBE"));
+
+    const copyNewRes = await fetch(`${BASE_URL}/api/scan-results/copy`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ newOnly: true }),
+    });
+    assert.equal(copyNewRes.status, 200);
+    const copyNewJson = (await copyNewRes.json()) as any;
+    assert.equal(copyNewJson.ok, true);
+    assert.equal(copyNewJson.newOnly, true);
+    assert.equal(copyNewJson.passedCount, 1);
+    assert.ok(copyNewJson.text.includes("ADBE"));
+    assert.equal(copyNewJson.text.includes("CPRT"), false);
 
     const delRes = await fetch(`${BASE_URL}/api/scan-results`, {
       method: "DELETE",
@@ -635,7 +649,7 @@ describe("gui.ts server integration", () => {
     const idFail10y = await saveReport("SNDK", "SanDisk", 80, "No", "No");
     const idFailBuffett = await saveReport("XYZ", "Hyped Corp", 50, "Yes", "No");
 
-    // Re-run prompt with refresh flag
+    // Re-run prompt with refresh flag automatically attaches previous report diff context
     const rerunPromptRes = await fetch(`${BASE_URL}/api/deep-dive/prompt`, {
       method: "POST",
       headers,
@@ -645,6 +659,8 @@ describe("gui.ts server integration", () => {
     const rerunJson = (await rerunPromptRes.json()) as any;
     assert.equal(rerunJson.refresh, true);
     assert.ok(rerunJson.prompt.includes("FRESH DATA REFRESH"));
+    assert.ok(rerunJson.prompt.includes("PRIOR REPORT BASELINE"));
+    assert.ok(rerunJson.prompt.includes("Target=35 USD"));
     assert.ok(rerunJson.prompt.includes("2026-10-01"));
 
     // /api/reports exposes tenYearClosurePassed & wouldBuffettBuy

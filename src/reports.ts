@@ -1586,11 +1586,151 @@ export function recordScanHistory(
   return { newSymbols, hasPriorHistory, history };
 }
 
+export function buildNewOnlyStage2PromptFromReport(
+  report: LastScanResultsReport | null | undefined
+): { prompt: string; newCount: number } | null {
+  if (!report || !report.promptText || !report.promptText.trim()) return null;
+  const newSyms = new Set(
+    (report.passedCompanies || [])
+      .filter((c) => Boolean(c && c.isNew && c.symbol))
+      .map((c) => String(c.symbol).trim().toUpperCase())
+  );
+  if (newSyms.size === 0) return null;
+
+  const lines = report.promptText.split(/\r?\n/);
+  const headerIdx = lines.findIndex((l) => /^##\s+Stage 1 Survivors/i.test(l.trim()));
+  if (headerIdx < 0) return null;
+
+  const prefix = lines.slice(0, headerIdx);
+  const keptRows: string[] = [];
+  for (const rawLine of lines.slice(headerIdx + 1)) {
+    const trimmed = rawLine.trim();
+    const m = trimmed.match(/^- \*\*([^*]+)\*\*/);
+    if (!m) continue;
+    const sym = m[1].trim().toUpperCase();
+    if (newSyms.has(sym) || /\|\s*NEW\b/i.test(trimmed)) {
+      keptRows.push(rawLine);
+    }
+  }
+  if (keptRows.length === 0) return null;
+
+  const prompt = [
+    ...prefix,
+    `## Stage 1 Survivors (${keptRows.length} NEW only — never seen in prior Stage 1 scans)`,
+    ...keptRows,
+  ].join("\n");
+  return { prompt, newCount: keptRows.length };
+}
+
+export function loadStage1AndStage2Context(tickers: string[]): string {
+  const wanted = new Set(
+    tickers.map((t) => String(t || "").trim().toUpperCase()).filter(Boolean)
+  );
+  if (wanted.size === 0) return "";
+
+  const scan = loadLastScanResultsReport();
+  const stage2 = loadStage2Report();
+  const scanBySym = new Map<string, LastScanPassedCompany>();
+  for (const c of scan?.passedCompanies ?? []) {
+    const s = String(c?.symbol || "").trim().toUpperCase();
+    if (s) scanBySym.set(s, c);
+  }
+  const s2BySym = new Map<string, Stage2Survivor>();
+  for (const s of stage2?.survivors ?? []) {
+    const sym = String(s?.symbol || "").trim().toUpperCase();
+    if (sym) s2BySym.set(sym, s);
+  }
+
+  const lines: string[] = [];
+  for (const sym of wanted) {
+    const c = scanBySym.get(sym);
+    const s2 = s2BySym.get(sym);
+    if (!c && !s2) continue;
+    const parts: string[] = [];
+    if (c) {
+      parts.push(
+        `Stage 1 (${scan?.date || "latest"}): Price=${c.price || "—"} | ROIC=${c.roic || "—"} | OE Yield=${c.oeYield || "—"} | NetDebt/OE=${c.netDebtToOe || "—"}${c.isNew ? " | [NEW]" : ""}`
+      );
+    }
+    if (s2) {
+      const bullTxt =
+        typeof s2.bullCase5yPct === "number" && Number.isFinite(s2.bullCase5yPct)
+          ? ` | 5Y Bull=+${s2.bullCase5yPct}%`
+          : "";
+      const compTxt = s2.competitorShareAccel
+        ? ` | Competitors=${s2.competitorShareAccel}`
+        : "";
+      parts.push(
+        `Stage 2 (${stage2?.date || "latest"}): ${s2.verdict}${bullTxt}${compTxt}${s2.reason ? ` | Note: ${s2.reason}` : ""}`
+      );
+    }
+    lines.push(`- **${sym}**: ${parts.join(" ; ")}`);
+  }
+
+  return lines.join("\n");
+}
+
+export function loadPreviousReportDiffContext(symbol: string): string {
+  const upper = String(symbol || "").trim().toUpperCase();
+  if (!upper) return "";
+  const match = listDeepDiveReports().find(
+    (r) => String(r.symbol || "").trim().toUpperCase() === upper
+  );
+  if (!match) return "";
+
+  const jsonPath = resolve(REPORTS_DIR, `${match.id}.json`);
+  if (existsSync(jsonPath)) {
+    try {
+      const data = JSON.parse(readFileSync(jsonPath, "utf-8")) as Record<string, any>;
+      const snap = data.snapshot ?? {};
+      const verd = data.verdict ?? {};
+      const val = data.valuation ?? {};
+      const thesis = data.thesis ?? {};
+      const moat = data.moatAndRisks ?? {};
+      const lines: string[] = [];
+      const curr = String(snap.currency || match.currency || "");
+      lines.push(
+        `Prior Report (${match.asOfDate || "previous"}): Price=${snap.currentPrice !== undefined ? `${snap.currentPrice} ${curr}`.trim() : "—"} | Target=${val.targetPrice !== undefined ? `${val.targetPrice} ${curr}`.trim() : "—"} | Verdict=${verd.choice || match.verdict} (${verd.regime || "—"})`
+      );
+      const bGate = verd.gates?.wouldBuffettBuy?.answer ?? match.wouldBuffettBuy ?? "—";
+      const tGate = verd.gates?.tenYearClosure?.answer ?? (match.tenYearClosurePassed === true ? "Yes" : match.tenYearClosurePassed === false ? "No" : "—");
+      const bullTxt =
+        typeof thesis.bullCase5yPct === "number" && Number.isFinite(thesis.bullCase5yPct)
+          ? `+${thesis.bullCase5yPct}%`
+          : "—";
+      lines.push(
+        `Prior Gates & Hurdles: 10Y Closure=${tGate} | WouldBuffettBuy=${bGate} | 5Y Bull=${bullTxt} | CompetitorShare=${moat.competitorShareTrend || "—"}`
+      );
+      if (Array.isArray(verd.thesisBrokenTriggers) && verd.thesisBrokenTriggers.length > 0) {
+        lines.push(
+          `Prior Thesis-Broken Triggers to re-check: ${verd.thesisBrokenTriggers
+            .slice(0, 3)
+            .map((t: unknown, i: number) => `${i + 1}) ${clipText(t, 120)}`)
+            .join(" | ")}`
+        );
+      }
+      if (verd.synthesis) {
+        lines.push(`Prior Synthesis: ${clipText(verd.synthesis, 220)}`);
+      }
+      return lines.join("\n");
+    } catch {
+      // fall through to summary-only
+    }
+  }
+
+  return `Prior Report (${match.asOfDate || "previous"}): Verdict=${match.verdict}${
+    match.targetPrice ? ` | Target=${match.targetPrice} ${match.currency}`.trim() : ""
+  }`;
+}
+
 export interface DeepDivePromptOptions {
   refresh?: boolean;
   previousAsOfDate?: string;
   fromStage2?: boolean;
   stage2Tickers?: string[];
+  localDataPackText?: string;
+  stage12ContextText?: string;
+  previousReportContextText?: string;
 }
 
 export function buildDeepDivePrompt(
@@ -1615,10 +1755,20 @@ export function buildDeepDivePrompt(
   const isRefresh = Boolean(options?.refresh);
   const fromStage2 = !isRefresh && Boolean(options?.fromStage2);
   const prevDate = String(options?.previousAsOfDate || "").trim();
+  const localPack = String(options?.localDataPackText || "").trim();
+  const stage12Context = String(options?.stage12ContextText || "").trim();
+  const prevReportContext = String(options?.previousReportContextText || "").trim();
+
+  const localPackBlock = localPack
+    ? `\n================================================================================\nVERIFIED LOCAL MARKET, TECHNICALS & MACRO DATA PACK (PRE-FETCHED ${today} — REUSE DIRECTLY)\n================================================================================\nThe numbers below were just pulled locally from Yahoo Finance, your Stage 1 cache, and CNN Fear & Greed. REUSE these verified prices, 52W ranges, Beta, multiples, 50/200-DMA, RSI(14), 1M–5Y returns, momentum, ownership, short interest, 10Y Treasury yield, and Fear & Greed directly — do NOT waste searches re-fetching them. Spend your web research ONLY on what is NOT listed below (e.g., 2 peer multiples, 5Y historical avg multiples, Reverse DCF, top 3 segments/KPIs, latest quarterly filing details & off-balance-sheet obligations, last 5 earnings reactions, user sentiment, competitor market-share acceleration, and recent news).\n\n${localPack}\n`
+    : "";
 
   let dataFetchGuidance = "";
   if (isRefresh) {
-    dataFetchGuidance = `\nFRESH DATA REFRESH${prevDate ? ` (PREVIOUS REPORT: ${prevDate})` : ""} (FETCH ALL DATA FRESH):\n- Fetch ALL brand-new, up-to-date market data from scratch as of ${today}: current price, 52W range, technicals (SMAs, RSI, returns, ATH), valuation multiples, peer comps, recent quarterly earnings, guidance changes, competitor market-share trends, user sentiment, insider/short data, and Global Fear & Greed score.\n- Do NOT reuse outdated numbers or conclusions from any prior analysis; re-evaluate every section and gate from scratch.\n`;
+    const prevBlock = prevReportContext
+      ? `\nPRIOR REPORT BASELINE (CHECK WHAT CHANGED & WHETHER ANY KILL-TRIGGER FIRED):\n${prevReportContext}\n- In \`verdict.synthesis\`, explicitly note what materially changed since ${prevDate || "the prior report"} and whether ANY prior Thesis-Broken Trigger was tripped.\n`
+      : "";
+    dataFetchGuidance = `\nFRESH DATA REFRESH${prevDate ? ` (PREVIOUS REPORT: ${prevDate})` : ""} (FETCH ALL NEW DATA FRESH):\n- Fetch brand-new, up-to-date filings, recent quarterly earnings, guidance changes, competitor market-share trends, user sentiment, and news as of ${today}${localPack ? " (reusing the live prices, technicals, multiples, and macro numbers pre-fetched in the Local Data Pack below)" : ""}.\n- Do NOT blindly copy outdated numbers or conclusions from the prior analysis; re-evaluate every section and gate fresh.${prevBlock}`;
   } else if (fromStage2) {
     const suppliedStage2 = Array.isArray(options?.stage2Tickers)
       ? new Set(
@@ -1638,15 +1788,19 @@ export function buildDeepDivePrompt(
       const reuseLabel = reuseTickers.join(", ");
       const freshLine =
         freshTickers.length > 0
-          ? `\n- For ticker(s) NOT evaluated in Stage 2 (${freshTickers.join(", ")}): Fetch ALL verified, up-to-date market data, financials, technicals, valuation multiples, earnings history, moat/competitor share data, and news from scratch as of ${today}.`
+          ? `\n- For ticker(s) NOT evaluated in Stage 2 (${freshTickers.join(", ")}): Fetch ALL verified, up-to-date market data, financials, technicals, valuation multiples, earnings history, moat/competitor share data, and news from scratch as of ${today}${localPack ? " (reusing any fields already supplied in the Local Data Pack below)" : ""}.`
           : "";
-      dataFetchGuidance = `\nDATA REUSE VS. TARGETED FETCH (CONTINUING FROM STAGE 2):\n- For ${reuseTickers.length > 1 ? `tickers you just evaluated in Stage 2 earlier in this conversation (${reuseLabel})` : `${reuseLabel}, which you just evaluated in Stage 2 earlier in this conversation`}:\n  * REUSE (do NOT re-fetch): Stage 1 quantitative baseline metrics (Price, Market Cap, ROIC, Owner Earnings Yield, NetDebt/OE, 1Y Revenue Growth, 1Y Share Change, SBC/OCF) and the Stage 2 qualitative findings you already verified (core business & real operating profit pool, moat & Glass Cannon / switching-cost assessment, competitor market-share acceleration, 5Y Bull Case thesis, and Buffett quality lens).\n  * FETCH ONLY THE NEW WORKSHEET DATA not covered in Stage 2:\n    1) Snapshot & Valuation (Sec. 2): HQ, Founded/IPO, 52W range, avg volume, TTM/Fwd P/E, EV/EBIT, P/S, P/FCF, 5Y Beta, Fair Value Anchor / Street targets, Cash/share & BVPS, Reverse DCF implied growth, 10Y bond yield, 5Y historical avg multiples, and 2 direct peers' multiples.\n    2) Technicals (Sec. 3): Primary trendline, 50-DMA & 200-DMA, 14-day RSI, support/reclaim levels, 1M/3M/6M/1Y/3Y/5Y returns, and ATH + date.\n    3) Segments, Deep Financials & Capital Allocation (Sec. 4, 6, 7): Top 3 segments & sector unit KPIs, latest quarter revenue/GAAP NI/EPS, gross/operating margins, 3–5Y FCF/NI cash conversion, cash & current ratio, debt maturity wall & off-balance-sheet commitments, next earnings date & 3M/6M EPS revisions, 10Y earnings consistency, 3–5Y share count/splits/buyback prices, dividend status, $1 retained earnings test & M&A history.\n    4) Earnings, Sentiment & External Risks (Sec. 8, 9 & Gates): Last 5 quarterly earnings moves/triggers, historical drawdowns, user sentiment (Reddit/Trustpilot/App Store/G2), insider ownership & TTM open-market buys/sales, top institutional holders, Street Buy/Hold/Sell & 12M target, short interest & DTC, regulatory/tariff risks, and Global Fear & Greed score.\n  * Fallback: If you are starting in a brand-new chat without Stage 2 context above (or need sharper specifics for any field), fetch whatever is missing so every field is verified as of ${today}.${freshLine}\n`;
+      const embeddedStage12 = stage12Context
+        ? `\nEMBEDDED STAGE 1 & STAGE 2 CONTEXT (WORKS EVEN IN A NEW CHAT):\n${stage12Context}\n`
+        : "";
+      dataFetchGuidance = `\nDATA REUSE VS. TARGETED FETCH (CONTINUING FROM STAGE 2):\n- For ${reuseTickers.length > 1 ? `tickers you just evaluated in Stage 2 (${reuseLabel})` : `${reuseLabel}, which you just evaluated in Stage 2`}:\n  * REUSE (do NOT re-fetch): Stage 1 quantitative baseline metrics (Price, Market Cap, ROIC, Owner Earnings Yield, NetDebt/OE, 1Y Revenue Growth, 1Y Share Change, SBC/OCF), any verified live data in the Local Data Pack below, and the Stage 2 qualitative findings already verified (core business & real operating profit pool, moat & Glass Cannon / switching-cost assessment, competitor market-share acceleration, 5Y Bull Case thesis, and Buffett quality lens).\n  * FETCH ONLY THE NEW WORKSHEET DATA not already provided:\n    1) Valuation comps (Sec. 2): 5Y historical avg multiples, 2 direct peers' multiples, Reverse DCF implied growth, and conservative Fair Value Anchor.\n    2) Segments, Deep Financials & Capital Allocation (Sec. 4, 6, 7): Top 3 segments & sector unit KPIs, latest quarter revenue/GAAP NI/EPS, 3–5Y FCF/NI cash conversion, debt maturity wall & off-balance-sheet commitments, 3M/6M EPS revisions, 10Y earnings consistency, 3–5Y share count/splits/buyback prices, $1 retained earnings test & M&A history.\n    3) Earnings, Sentiment & External Risks (Sec. 8, 9): Last 5 quarterly earnings moves/triggers, historical drawdowns, user sentiment (Reddit/Trustpilot/App Store/G2), TTM open-market insider buys/sales, top institutional holders, regulatory/tariff risks, plus any technical/macro fields missing from the Local Data Pack.\n  * Fallback: If any field is missing from both your chat history and the embedded blocks below, fetch it fresh as of ${today}.${freshLine}${embeddedStage12}`;
     } else {
-      dataFetchGuidance = `\nFULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA):\n- No prior market-scan context has been supplied. Fetch ALL verified, up-to-date market data, financials, valuation multiples, peer comps, technicals (SMAs, RSI, returns, ATH), segments, last 5 earnings reactions, user sentiment, insider/short data, competitor market-share trends, and Global Fear & Greed score from scratch as of ${today}.\n`;
+      dataFetchGuidance = `\nFULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA):\n- No prior market-scan context has been supplied. Fetch ALL verified, up-to-date filings, peer comps, segments, last 5 earnings reactions, user sentiment, insider/short details, competitor market-share trends, and news from scratch as of ${today}${localPack ? " (while directly reusing the live prices, technicals, multiples, and macro data pre-fetched in the Local Data Pack below)" : ""}.\n`;
     }
   } else {
-    dataFetchGuidance = `\nFULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA):\n- No prior market-scan context has been supplied. Fetch ALL verified, up-to-date market data, financials, valuation multiples, peer comps, technicals (SMAs, RSI, returns, ATH), segments, last 5 earnings reactions, user sentiment, insider/short data, competitor market-share trends, and Global Fear & Greed score from scratch as of ${today}.\n`;
+    dataFetchGuidance = `\nFULL FRESH RESEARCH (STANDALONE DEEP-DIVE — FETCH ALL DATA):\n- No prior market-scan context has been supplied. Fetch ALL verified, up-to-date filings, peer comps, segments, last 5 earnings reactions, user sentiment, insider/short details, competitor market-share trends, and news from scratch as of ${today}${localPack ? " (while directly reusing the live prices, technicals, multiples, and macro data pre-fetched in the Local Data Pack below)" : ""}.\n`;
   }
+  dataFetchGuidance = `${dataFetchGuidance}${localPackBlock}`;
 
   const sharedRules = `================================================================================
 ANALYST POSTURE & MANDATORY RESEARCH RULES
@@ -1665,7 +1819,7 @@ ANALYST POSTURE & MANDATORY RESEARCH RULES
      * "At right price" — Wonderful business Buffett would gladly own, but today's valuation lacks margin of safety.
      * "No" — Buffett would pass ("Too Hard" pile, fragile/eroding moat, cyclical/commodity gamble, excessive SBC/debt, or weak capital allocation/governance). Stocks answering "No" do NOT advance forward to head-to-head stock comparison.
    - 10-YEAR MARKET CLOSURE TEST (HARD GATE — verdict.gates.tenYearClosure.answer): Must be strictly "Yes" or "No" (never "Maybe", "Conditional", or blank). Answer "Yes" ONLY if you would confidently hold this business untouched if the stock market closed for 10 years — durable moat, predictable decade-long earning power, sound balance sheet, and low disruption or cyclical-collapse risk. Answer "No" for boom-bust cyclicals, commodity peaks, fragile moats, high disruption risk, weak governance, or "Too Hard" pile businesses. ONLY stocks with 10-Year Market Closure Test = "Yes" AND "Would Buffett buy this?" ≠ "No" advance to head-to-head comparison.
-   - 85% MINIMUM 5-YEAR BULL CASE HURDLE (HARD UPSIDE GATE — thesis.bullCase5yPct): Estimate the realistic 5-year Bull Case total upside (%) from current price (grounded in realistic earnings/Owner Earnings compounding + sensible exit multiple). Minimum hurdle is **+85%**: if realistic 5-year Bull Case upside is **below 85%**, the stock **fails the upside hurdle** (do NOT rate it \`Buy Now\` or \`DCA\` — mark \`Pass\`, or \`Watchlist\` only if a substantially lower target entry unlocks ≥85% bull upside, and state the failure plainly in \`verdict.synthesis\`).
+   - 85% MINIMUM 5-YEAR BULL CASE HURDLE (HARD UPSIDE GATE — thesis.bullCase5yPct): Estimate the realistic 5-year Bull Case total upside (%) from current price. **NO MULTIPLE-EXPANSION CHEATING:** The ≥85% upside MUST come primarily from realistic per-share revenue/Owner Earnings compounding — cap your assumed 5-year exit multiple at the lower of the company's 5-year historical median multiple or a reasonable mature-growth multiple (typically ≤ 25x FCF/EBIT, up to 30x only for monopoly-grade ROIC). If realistic 5-year Bull Case upside is **below 85%**, the stock **fails the upside hurdle** (do NOT rate it \`Buy Now\` or \`DCA\` — mark \`Pass\`, or \`Watchlist\` only if a substantially lower target entry unlocks ≥85% bull upside, and state the failure plainly in \`verdict.synthesis\`).
    - "-30% TOMORROW" SANITY CHECK (verdict.gates.drop20Sanity): Answer "Yes" or "No" — if this stock drops **30% next quarter on a scary headline**, is the business model sturdy enough to hold untouched for 10 years, or too fragile to sleep well?
    - Keep text concise and information-dense (designed to fit cleanly onto 4 A4 portrait pages when rendered).${
      isBatch
@@ -2256,11 +2410,17 @@ export function loadComparisonDossier(
   return loadReadableDeepDive(safeId);
 }
 
+export interface ComparisonPromptOptions {
+  livePrices?: Record<string, { price: number; currency: string }>;
+}
+
 export function buildComparisonPrompt(
   dossiers: Array<{ summary: DeepDiveSummary; content: string }>,
-  focus: string
+  focus: string,
+  options?: ComparisonPromptOptions
 ): string {
   const today = new Date().toISOString().slice(0, 10);
+  const livePrices = options?.livePrices ?? {};
   const symbols = dossiers.map((d) => d.summary.symbol);
   const count = dossiers.length;
   const strictBrevity = count >= 6;
@@ -2352,6 +2512,7 @@ export function buildComparisonPrompt(
       "key": "upside",
       "category": "Max 5Y upside",
       "winnerSymbol": "${symbols[0]}",
+      "timing": "Buy now | Staged DCA | Wait for target",
       "keyMetric": "+115% 5Y bull / +14%/yr base",
       "answer": "Simple 1-sentence answer stating why this stock wins on 5-year upside."
     },
@@ -2359,6 +2520,7 @@ export function buildComparisonPrompt(
       "key": "safety",
       "category": "Lowest risk",
       "winnerSymbol": "${symbols[0]}",
+      "timing": "Buy now | Staged DCA | Wait for target",
       "keyMetric": "Low risk · -15% bear floor",
       "answer": "Simple 1-sentence answer stating why this stock has the safest downside floor and widest moat."
     },
@@ -2367,6 +2529,7 @@ export function buildComparisonPrompt(
       "category": "All-in single stock",
       "winnerSymbol": "${symbols[0]}",
       "certaintyPct": 82,
+      "timing": "Buy now | Staged DCA | Wait for target",
       "keyMetric": "82% certainty · 100% single pick",
       "answer": "Simple 1-sentence answer naming the 100% all-in pick, why it wins overall, and the main risk keeping certainty below 100%."
     },
@@ -2374,6 +2537,7 @@ export function buildComparisonPrompt(
       "key": "balanced",
       "category": "Balanced",
       "winnerSymbol": "${symbols[0]}",
+      "timing": "Buy now | Staged DCA | Wait for target",
       "keyMetric": "Best risk-adjusted · Buy / Watch",
       "answer": "Simple 1-sentence answer naming the best balanced choice (or simple % split) and timing."
     }
@@ -2399,9 +2563,9 @@ MANDATORY HEAD-TO-HEAD COMPARISON RULES
    - Do NOT fence-sit. Rank every finalist from #1 to #${count} with clear reasoning.
 
 2. EXPLICIT UPSIDE & DOWNSIDE RISK MODELING (5-YEAR HORIZON — 85% MINIMUM BULL HURDLE):
-   - For EACH finalist, estimate realistic 5-year return scenarios from its CURRENT price (stating core EPS/Owner Earnings growth + ending multiple assumptions briefly):
+   - For EACH finalist, estimate realistic 5-year return scenarios from its **LIVE PRICE TODAY** (when stamped at the top of its dossier, overriding any older report price) — stating core EPS/Owner Earnings growth + sensible capped exit multiple briefly:
      * Base Case 5Y Total Upside (%) and Annualized CAGR (%)
-     * Bull Case 5Y Total Upside (%) — explicitly flag any finalist whose realistic 5Y Bull Case is under the **+85% minimum hurdle**
+     * Bull Case 5Y Total Upside (%) — explicitly flag any finalist whose realistic 5Y Bull Case is under the **+85% minimum hurdle** (no speculative multiple expansion)
      * Bear / Downside Floor (%) — realistic 1–3 year drawdown or permanent-impairment risk if the bear case plays out
    - Assign a clear Risk Level ("Low" | "Moderate" | "Elevated" | "High") and state the #1 risk that could permanently impair capital.
 
@@ -2500,13 +2664,40 @@ DEEP-DIVE DOSSIERS TO COMPARE (${count} FINALISTS — ALL PASSED 10Y CLOSURE TES
 
   const dossierBlocks = dossiers
     .map((d, idx) => {
+      const symUpper = d.summary.symbol.toUpperCase();
       const header = `--- FINALIST ${idx + 1}: ${d.summary.symbol} — ${d.summary.company} (${d.summary.asOfDate || today}) ---\n`;
+      const live = livePrices[symUpper];
+      let liveLine = "";
+      if (live && Number.isFinite(live.price) && live.price > 0) {
+        const extras: string[] = [];
+        const priceMatch = d.content.match(/Price:\s*(\d+(?:\.\d+)?)/i);
+        const oldPrice = priceMatch ? Number(priceMatch[1]) : NaN;
+        if (Number.isFinite(oldPrice) && oldPrice > 0) {
+          const chgPct = ((live.price - oldPrice) / oldPrice) * 100;
+          extras.push(
+            `${chgPct >= 0 ? "+" : ""}${chgPct.toFixed(1)}% vs report's ${oldPrice}`
+          );
+        }
+        if (
+          typeof d.summary.targetPrice === "number" &&
+          Number.isFinite(d.summary.targetPrice) &&
+          d.summary.targetPrice > 0
+        ) {
+          const vsTarget = ((live.price / d.summary.targetPrice) - 1) * 100;
+          extras.push(
+            `${vsTarget >= 0 ? "+" : ""}${vsTarget.toFixed(1)}% vs Target ${d.summary.targetPrice}`
+          );
+        }
+        liveLine = `LIVE PRICE TODAY (${today}): ${live.price} ${live.currency}${
+          extras.length ? ` (${extras.join("; ")})` : ""
+        }\n`;
+      }
       const body = compactDossierContentToBudget(
         d.summary,
         d.content,
-        Math.max(400, perDossierBudget - header.length)
+        Math.max(400, perDossierBudget - header.length - liveLine.length)
       );
-      return header + body;
+      return header + liveLine + body;
     })
     .join("\n\n");
 

@@ -91,6 +91,7 @@
       var savedScanNewPill = document.getElementById("savedScanNewPill");
       var savedScanAgeBadge = document.getElementById("savedScanAgeBadge");
       var savedScanMeta = document.getElementById("savedScanMeta");
+      var savedScanCopyNewPromptBtn = document.getElementById("savedScanCopyNewPromptBtn");
       var savedScanCopyPromptBtn = document.getElementById("savedScanCopyPromptBtn");
       var savedScanClearBtn = document.getElementById("savedScanClearBtn");
       var savedScanTelemetry = document.getElementById("savedScanTelemetry");
@@ -294,6 +295,7 @@
           savedScanResultsPanel.classList.remove("visible");
           setCollapsibleOpen(savedScanResultsPanel, false);
           if (savedScanNewPill) savedScanNewPill.style.display = "none";
+          if (savedScanCopyNewPromptBtn) savedScanCopyNewPromptBtn.style.display = "none";
           savedScanTelemetry.innerHTML = "";
           if (savedScanPassedList) savedScanPassedList.innerHTML = "";
           if (savedScanNextStep) savedScanNextStep.innerHTML = "";
@@ -346,6 +348,14 @@
         savedScanMeta.textContent = metaBits.join(" · ");
 
         savedScanCopyPromptBtn.style.display = report.hasPrompt ? "inline-flex" : "none";
+        if (savedScanCopyNewPromptBtn) {
+          if (report.hasPrompt && newCount > 0 && newCount < passedCount) {
+            savedScanCopyNewPromptBtn.style.display = "inline-flex";
+            savedScanCopyNewPromptBtn.textContent = "Copy Stage 2 (NEW only · " + newCount + ")";
+          } else {
+            savedScanCopyNewPromptBtn.style.display = "none";
+          }
+        }
 
         // Telemetry tiles
         var marketTag =
@@ -437,6 +447,29 @@
               statsRow.textContent = parts.join(" · ");
               if (parts.length > 0) card.appendChild(statsRow);
 
+              var symUpper = String(c.symbol || "").trim().toUpperCase();
+              var existingRep = Array.isArray(savedReportsCache)
+                ? savedReportsCache.find(function (rep) {
+                    return String(rep.symbol || "").trim().toUpperCase() === symUpper;
+                  })
+                : null;
+              if (existingRep) {
+                var repAge = getDataAgeInfo(existingRep.savedAt || existingRep.asOfDate || "");
+                var repBtn = document.createElement("button");
+                repBtn.type = "button";
+                repBtn.className = "scan-saved-report-badge";
+                repBtn.textContent =
+                  "Report saved" + (repAge.relative ? " · " + repAge.relative : "");
+                repBtn.title = "Open saved deep-dive report for " + symUpper;
+                repBtn.addEventListener("click", (function (repToOpen) {
+                  return function () {
+                    state.reportReturnView = "scan";
+                    openReportViewer(repToOpen);
+                  };
+                })(existingRep));
+                card.appendChild(repBtn);
+              }
+
               savedScanPassedList.appendChild(card);
             });
           }
@@ -474,26 +507,44 @@
         } catch (e) {}
       }
 
-      if (savedScanCopyPromptBtn) {
-        savedScanCopyPromptBtn.addEventListener("click", async function () {
-          try {
-            var res = await apiJson("/api/scan-results/copy", { method: "POST" });
-            if (res.text && navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(res.text).catch(function () {});
-            }
-            setStage2PanelOpen(true);
-            if (stage2Panel) {
-              setTimeout(function () {
-                stage2Panel.scrollIntoView({ behavior: "smooth", block: "start" });
-              }, 60);
-            }
-            var cnt = Number(res.passedCount || 0);
-            showToast(
-              "Copied Stage 2 prompt (" + cnt + (cnt === 1 ? " company" : " companies") + ") — paste into Gemini, then paste its reply in Step 3!"
-            );
-          } catch (err) {
-            showToast(err.message, "error");
+      async function copySavedScanPrompt(newOnly) {
+        try {
+          var res = await apiJson("/api/scan-results/copy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ newOnly: Boolean(newOnly) })
+          });
+          if (res.text && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(res.text).catch(function () {});
           }
+          setStage2PanelOpen(true);
+          if (stage2Panel) {
+            setTimeout(function () {
+              stage2Panel.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 60);
+          }
+          var cnt = Number(res.passedCount || 0);
+          showToast(
+            "Copied Stage 2 prompt (" +
+              cnt +
+              (newOnly ? " NEW " : " ") +
+              (cnt === 1 ? "company" : "companies") +
+              ") — paste into Gemini, then paste its reply in Step 3!"
+          );
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      if (savedScanCopyPromptBtn) {
+        savedScanCopyPromptBtn.addEventListener("click", function () {
+          copySavedScanPrompt(false);
+        });
+      }
+
+      if (savedScanCopyNewPromptBtn) {
+        savedScanCopyNewPromptBtn.addEventListener("click", function () {
+          copySavedScanPrompt(true);
         });
       }
 
@@ -739,6 +790,8 @@
               ? "← Back to library"
               : state.reportReturnView === "compare"
               ? "← Back to comparison"
+              : state.reportReturnView === "scan"
+              ? "← Back to scan"
               : "← Back to deep-dive";
         } else if (viewName === "library") {
           backBtnLabel.textContent =
@@ -4641,6 +4694,8 @@
               ? "library"
               : state.view === "compare"
               ? "compare"
+              : state.view === "scan"
+              ? "scan"
               : "analyze";
         }
 
@@ -4803,6 +4858,9 @@
               : "Decide";
         }
         renderComparePicker();
+        if (lastScanResultsData) {
+          renderSavedScanResults(lastScanResultsData);
+        }
         if (ddQueue && ddQueue.completed) {
           renderDeepDiveQueuePanel();
         }
@@ -5437,6 +5495,18 @@
             if (cv.certaintyPct !== undefined && cv.certaintyPct !== null && Number.isFinite(cvCert)) {
               badges.appendChild(
                 el("span", "compare-certainty-badge mono", Math.round(cvCert) + "% certainty")
+              );
+            }
+            if (cv.timing) {
+              var tLow = String(cv.timing).toLowerCase();
+              var tCls =
+                tLow.indexOf("buy") >= 0
+                  ? "timing-buy"
+                  : tLow.indexOf("dca") >= 0 || tLow.indexOf("staged") >= 0
+                  ? "timing-dca"
+                  : "timing-wait";
+              badges.appendChild(
+                el("span", "compare-timing-badge " + tCls, String(cv.timing))
               );
             }
             head.appendChild(badges);

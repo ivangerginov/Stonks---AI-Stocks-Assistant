@@ -2776,6 +2776,57 @@
       color: var(--muted);
     }
 
+    .scan-saved-report-badge {
+      align-self: flex-start;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 2px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      border: 1px solid var(--border-accent);
+      color: var(--emerald-ink);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .scan-saved-report-badge:hover {
+      filter: brightness(1.08);
+    }
+
+    .compare-timing-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink-secondary);
+    }
+
+    .compare-timing-badge.timing-buy {
+      background: var(--emerald-soft);
+      border-color: var(--border-accent);
+      color: var(--emerald-ink);
+    }
+
+    .compare-timing-badge.timing-dca {
+      background: var(--gold-soft);
+      border-color: var(--border-gold);
+      color: var(--gold-ink);
+    }
+
+    .compare-timing-badge.timing-wait {
+      background: var(--surface);
+      border-color: var(--border-strong);
+      color: var(--muted);
+    }
+
     .competitor-share-line {
       margin-top: 4px;
       padding: 6px 10px;

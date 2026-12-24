@@ -1,6 +1,13 @@
 import { LATEST_DEEP_DIVE_PROMPT_FILE } from "./src/config.ts";
+import {
+  fetchDeepDiveMarketPack,
+  formatLocalMarketDataPack,
+} from "./src/market_data.ts";
 import { writeClipboardUtf8, writeFileAtomic } from "./src/platform.ts";
-import { buildDeepDivePrompt } from "./src/reports.ts";
+import {
+  buildDeepDivePrompt,
+  loadStage1AndStage2Context,
+} from "./src/reports.ts";
 
 const saveFile = process.argv.includes("--file");
 const fromStage2 = process.argv.includes("--from-stage2");
@@ -22,7 +29,16 @@ if (tickers.length === 0) {
 const isBatch = tickers.length > 1;
 const primaryTicker = tickers[0];
 const today = new Date().toISOString().slice(0, 10);
-const prompt = buildDeepDivePrompt(tickers, today, { fromStage2 });
+const localPack = await fetchDeepDiveMarketPack(tickers);
+const localDataPackText = formatLocalMarketDataPack(localPack);
+const stage12ContextText = fromStage2
+  ? loadStage1AndStage2Context(tickers)
+  : undefined;
+const prompt = buildDeepDivePrompt(tickers, today, {
+  fromStage2,
+  localDataPackText,
+  stage12ContextText,
+});
 
 // Always persist latest prompt so the GUI never races the OS clipboard
 writeFileAtomic(LATEST_DEEP_DIVE_PROMPT_FILE, prompt);

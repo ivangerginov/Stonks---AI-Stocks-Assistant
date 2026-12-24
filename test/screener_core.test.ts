@@ -479,6 +479,7 @@ describe("region filtering, stage 2 prompt, and fundamentals cache", () => {
     assert.match(prompt, /value-creating growth CapEx/i);
     assert.match(prompt, /Would Buffett buy this\?/i);
     assert.match(prompt, /85% Minimum 5-Year Bull Case/i);
+    assert.match(prompt, /NO MULTIPLE-EXPANSION CHEATING/i);
     assert.match(prompt, /"bullCase5yPct"/);
     assert.match(prompt, /Competitor Market-Share Acceleration/i);
     assert.match(prompt, /"competitorShareAccel"/);

@@ -11,6 +11,7 @@ const {
   MAX_COMPARE_PROMPT_CHARS,
   buildComparisonPrompt,
   buildDeepDivePrompt,
+  buildNewOnlyStage2PromptFromReport,
   buildWatchlistAlertsPrompt,
   exportBackupBundle,
   extractDeepDiveObjectsFromAiText,
@@ -226,6 +227,30 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
       assert.equal(savedLoaded.passedCount, 1);
       assert.equal(savedLoaded.passedCompanies[0].symbol, "CPRT");
 
+      // NEW-only Stage 2 prompt filter
+      const newOnlyFiltered = buildNewOnlyStage2PromptFromReport({
+        date: "2026-12-21",
+        scannedAt: "2026-12-21T12:00:00.000Z",
+        region: "us",
+        regionLabel: "US",
+        includeDividends: false,
+        totalScanned: 503,
+        passedCount: 2,
+        newCount: 1,
+        hasPriorHistory: true,
+        skippedCount: 0,
+        passedCompanies: [
+          { ...parsed[0], isNew: true },
+          { ...parsed[1], isNew: false },
+        ],
+        promptText: samplePrompt,
+      });
+      assert.ok(newOnlyFiltered);
+      assert.equal(newOnlyFiltered.newCount, 1);
+      assert.ok(newOnlyFiltered.prompt.includes("1 NEW only"));
+      assert.ok(newOnlyFiltered.prompt.includes("**ADBE**"));
+      assert.equal(newOnlyFiltered.prompt.includes("**CPRT**"), false);
+
       // Option B Stage 1 scan history: auto-seeds from existing last scan (CPRT),
       // flags never-before-seen stocks as NEW, and never re-flags previously seen stocks even if they return later
       const seededKnown = getKnownStage1Symbols();
@@ -276,26 +301,34 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(single.includes("Sized Contrarian Bet Only"));
     assert.equal(single.includes('"stonks_deep_dive_batch"'), false);
 
-    // Continuing from Stage 2 with 2 Stage-2 stocks + 1 custom extra stock
+    // Continuing from Stage 2 with 2 Stage-2 stocks + 1 custom extra stock + embedded Stage 1/2 & local pack
     const fromStage2Batch = buildDeepDivePrompt(["adbe", "cprt", "nflx", "ADBE"], "2026-12-21", {
       fromStage2: true,
       stage2Tickers: ["ADBE", "CPRT"],
+      stage12ContextText: "- **CPRT**: Stage 1: ROIC=18.3% ; Stage 2: PASS | 5Y Bull=+110%",
+      localDataPackText: "Macro: CNN Fear & Greed: 40 / 100 (fear)\n--- CPRT ---\nMarket: Price: 48.5 USD",
     });
     assert.ok(fromStage2Batch.includes("ALL 3 companies"));
     assert.ok(fromStage2Batch.includes('"type": "stonks_deep_dive_batch"'));
     assert.ok(fromStage2Batch.includes("ADBE, CPRT, NFLX"));
     assert.ok(fromStage2Batch.includes("DATA REUSE VS. TARGETED FETCH (CONTINUING FROM STAGE 2)"));
+    assert.ok(fromStage2Batch.includes("EMBEDDED STAGE 1 & STAGE 2 CONTEXT"));
+    assert.ok(fromStage2Batch.includes("VERIFIED LOCAL MARKET, TECHNICALS & MACRO DATA PACK"));
+    assert.ok(fromStage2Batch.includes("NO MULTIPLE-EXPANSION CHEATING"));
     assert.ok(fromStage2Batch.includes("ADBE, CPRT"));
     assert.ok(fromStage2Batch.includes("NOT evaluated in Stage 2 (NFLX)"));
 
-    // Re-run AI refresh -> always fetches ALL data fresh even if fromStage2 were accidentally passed
+    // Re-run AI refresh -> always fetches ALL data fresh + includes What Changed baseline
     const refresh = buildDeepDivePrompt(["cprt"], "2026-12-21", {
       refresh: true,
       fromStage2: true,
       previousAsOfDate: "2026-10-01",
+      previousReportContextText: "Prior Report (2026-10-01): Price=52 USD | Target=45 USD | Verdict=Watchlist",
     });
     assert.ok(refresh.includes("FRESH DATA REFRESH"));
-    assert.ok(refresh.includes("FETCH ALL DATA FRESH"));
+    assert.ok(refresh.includes("FETCH ALL NEW DATA FRESH"));
+    assert.ok(refresh.includes("PRIOR REPORT BASELINE (CHECK WHAT CHANGED"));
+    assert.ok(refresh.includes("Price=52 USD"));
     assert.equal(refresh.includes("DATA REUSE VS. TARGETED FETCH"), false);
     assert.ok(refresh.includes("2026-10-01"));
   });
@@ -414,10 +447,15 @@ describe("persistent market scan results & deep-dive prompt builder", () => {
     assert.ok(allInPrompt.includes('"competitorShareAccel"'));
     assert.ok(allInPrompt.includes("COMPETITOR MARKET-SHARE ACCELERATION CHECK"));
 
-    const evalAllPrompt = buildComparisonPrompt(dossiers, "all");
+    const evalAllPrompt = buildComparisonPrompt(dossiers, "all", {
+      livePrices: { STK1: { price: 95, currency: "USD" } },
+    });
     assert.ok(evalAllPrompt.length <= MAX_COMPARE_PROMPT_CHARS, `Expected <= ${MAX_COMPARE_PROMPT_CHARS}, got ${evalAllPrompt.length}`);
     assert.ok(evalAllPrompt.includes("Evaluate all categories"));
     assert.ok(evalAllPrompt.includes('"categoryVerdicts"'));
+    assert.ok(evalAllPrompt.includes('"timing": "Buy now | Staged DCA | Wait for target"'));
+    assert.ok(evalAllPrompt.includes("LIVE PRICE TODAY"));
+    assert.ok(evalAllPrompt.includes("95 USD"));
     assert.ok(evalAllPrompt.includes('"category": "Max 5Y upside"'));
     assert.ok(evalAllPrompt.includes('"category": "Lowest risk"'));
     assert.ok(evalAllPrompt.includes('"category": "All-in single stock"'));
